@@ -230,7 +230,7 @@ fun SyncLine() {
             val f = if (p.bytesTotal > 0) p.bytesDone.toFloat() / p.bytesTotal else p.done.toFloat() / p.total.coerceAtLeast(1)
             Box(Modifier.fillMaxWidth(f.coerceIn(0.02f, 1f)).height(2.dp).background(c.accent))
         }
-        T("Syncing with ${s.serverName.ifBlank { "your PC" }} · ${p.done + 1} of ${p.total} · ${human(p.bytesDone)} of ${human(p.bytesTotal)}",
+        T("Syncing with ${s.serverName.ifBlank { "your PC" }} · ${"%,d".format(p.done + 1)} of ${"%,d".format(p.total)} · ${human(p.bytesDone)} of ${human(p.bytesTotal)}",
             Tf.type.caption, c.textSecondary, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     }
 }
@@ -269,7 +269,7 @@ fun SyncScreen(actions: UiActions) {
             val ask = s.askRemove
             when {
                 s.running -> Hero(Tone.BUSY, TfIcons.Refresh,
-                    if (p != null && s.doing == "Copying") "Syncing ${p.done + 1} of ${p.total}" else s.doing.ifBlank { "Syncing" },
+                    if (p != null && s.doing == "Copying") "Syncing ${"%,d".format(p.done + 1)} of ${"%,d".format(p.total)}" else s.doing.ifBlank { "Syncing" },
                     p?.current?.replace("/", " › ") ?: "With $server",
                     progress = p?.let { if (it.bytesTotal > 0) it.bytesDone.toFloat() / it.bytesTotal else it.done.toFloat() / it.total.coerceAtLeast(1) },
                     extra = p?.takeIf { it.bytesTotal > 0 }?.let { "${human(it.bytesDone)} of ${human(it.bytesTotal)}. It keeps going if you leave the app." })
@@ -297,7 +297,7 @@ fun SyncScreen(actions: UiActions) {
                 s.offline.isNotEmpty() -> Hero(Tone.BAD, TfIcons.Warning, "${s.offline.first()} is offline on $server",
                     "Its drive isn't connected. The rest keeps syncing; it waits until the drive is back.")
                 s.indexing > 0 -> Hero(Tone.WAIT, TfIcons.Info, "Your PC is still reading your music",
-                    "${s.indexing} files to go. Copying starts as soon as it's done.")
+                    "${"%,d".format(s.indexing)} files to go. Copying starts as soon as it's done.")
                 s.waiting > 0 -> Hero(Tone.WAIT, TfIcons.Download, "${songs(s.waiting)} to copy",
                     "${human(s.waitingBytes)}. Sync starts by itself on Wi-Fi, or now.") {
                     PillButton("Sync now", TfIcons.Refresh, primary = true) { syncNow() }
@@ -325,10 +325,11 @@ fun SyncScreen(actions: UiActions) {
                 }
             }
             Card {
-                Stat("On this phone and in sync", "${s.synced} · ${human(s.syncedBytes)}", first = true)
-                Stat("Waiting to copy", if (s.waiting == 0) "0" else "${s.waiting} · ${human(s.waitingBytes)}")
-                Stat("Only on this phone", if (s.phoneOnly == 0) "0" else "${s.phoneOnly} · ${human(s.phoneOnlyBytes)}")
-                Stat("On your PC only", if (s.pcOnly == 0L) "0" else "${s.pcOnly} · ${human(s.pcOnlyBytes)}")
+                fun n(v: Long) = "%,d".format(v)   // 2,000 rather than 2000
+                Stat("On this phone and in sync", "${n(s.synced.toLong())} · ${human(s.syncedBytes)}", first = true)
+                Stat("Waiting to copy", if (s.waiting == 0) "0" else "${n(s.waiting.toLong())} · ${human(s.waitingBytes)}")
+                Stat("Only on this phone", if (s.phoneOnly == 0) "0" else "${n(s.phoneOnly.toLong())} · ${human(s.phoneOnlyBytes)}")
+                Stat("On your PC only", if (s.pcOnly == 0L) "0" else "${n(s.pcOnly)} · ${human(s.pcOnlyBytes)}")
             }
             Card {
                 LinkRow(TfIcons.Folder, "Folders to sync", "${s.libraries} of the PC's music libraries", first = true) { actions.open(Dest.SyncFolders) }
@@ -370,6 +371,11 @@ private fun PairScreen(actions: UiActions) {
             actions.back()
             actions.open(Dest.Sync)
             actions.open(Dest.SyncFolders)
+            // plan 6.4: battery managers (OnePlus's above all) stop background sync unless the app is exempt
+            if (!ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName))
+                actions.sheet(SheetKind.Message("Syncing in the background", "So sync can run while the screen is off, let Trueform run " +
+                    "without battery restrictions. On OnePlus and Oppo phones, also allow background activity in the app's battery " +
+                    "settings; on Samsung, set the app's battery use to Unrestricted.", "Allow") { dev.trueform.player.cast.CastUi.requestBattery(ctx) })
         } catch (e: Exception) {
             error = e.message ?: "Pairing didn't work."
         } finally {
@@ -468,8 +474,10 @@ fun SyncFoldersScreen(actions: UiActions) {
         error = null
         try {
             val l = g.sync.pcLibraries()
-            val r = withContext(Dispatchers.IO) { g.sync.rules() }
-            val f = withContext(Dispatchers.IO) { g.sync.localFolders() }
+            var r = withContext(Dispatchers.IO) { g.sync.rules() }
+            var f = withContext(Dispatchers.IO) { g.sync.localFolders() }
+            // just paired: what is already on the phone comes ticked
+            if (r.isEmpty() && f.isEmpty()) withContext(Dispatchers.IO) { g.sync.alreadyHere(l) }.let { r = it.first; f = it.second }
             libs = l; rules = r; folders = f
             if (l.size == 1) expanded += SyncPlanner.key(l[0].id)
         } catch (e: Exception) {
@@ -536,10 +544,10 @@ fun SyncFoldersScreen(actions: UiActions) {
                 }
                 // what the choice weighs against the phone's room
                 var weight by remember { mutableStateOf(0L to 0L) }
-                LaunchedEffect(rules, l) { weight = withContext(Dispatchers.IO) { g.sync.weigh(rules, l) } }
+                LaunchedEffect(rules, l, folders) { weight = withContext(Dispatchers.IO) { g.sync.weigh(rules, l, folders) } }
                 val (chosenBytes, toCopy) = weight
                 val free = remember { runCatching { StatFs(Environment.getExternalStorageDirectory().path).availableBytes }.getOrDefault(0L) }
-                val here = s.syncedBytes
+                val here = (chosenBytes - toCopy).coerceAtLeast(0)   // of the choice, already on the phone
                 Column(Modifier.fillMaxWidth().background(c.surface1).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -737,7 +745,8 @@ fun SyncReviewScreen(actions: UiActions) {
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         T(when (kind) { Kind.ADDED -> "ADDED ON THIS PHONE"; Kind.DELETED -> "DELETED ON THIS PHONE"; Kind.CHANGED -> "CHANGED ON THIS PHONE" },
                             Tf.type.caption.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp), c.textSecondary, Modifier.weight(1f))
-                        if (mine.size > 1) TextBtn(when (kind) { Kind.ADDED, Kind.CHANGED -> "All: Send to PC"; Kind.DELETED -> "All: Put back" }) {
+                        if (mine.size > 1 && (kind != Kind.CHANGED || all.all { it.remote?.deletable == true }))
+                            TextBtn(when (kind) { Kind.ADDED, Kind.CHANGED -> "All: Send to PC"; Kind.DELETED -> "All: Put back" }) {
                             act { when (kind) { Kind.DELETED -> g.sync.putBack(all); else -> g.sync.sendToPc(all) } }
                         }
                     }
@@ -778,6 +787,7 @@ private fun Group(kind: Kind, ds: List<Decision>, open: Boolean, onOpen: () -> U
     val title = if (ds.size == 1) first.path.substringAfterLast('/') else dir.substringAfterLast('/').ifEmpty { first.libraryName }
     val where = (listOf(first.libraryName) + dir.split('/').filter { it.isNotEmpty() }.let { if (ds.size == 1) it else it.dropLast(1) }).joinToString(" › ")
     val size = ds.sumOf { it.size }
+    val pcOk = ds.all { it.remote?.deletable == true }
     val shape = RoundedCornerShape(14.dp)
     Column(Modifier.fillMaxWidth().clip(shape).background(c.surface1).border(1.dp, c.outline, shape)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).tfClickable(onClick = onOpen).padding(start = 12.dp, end = 6.dp),
@@ -806,14 +816,18 @@ private fun Group(kind: Kind, ds: List<Decision>, open: Boolean, onOpen: () -> U
                 Kind.DELETED -> {
                     PillButton("Put back", TfIcons.Reset, primary = true, onClick = gate(putBack))
                     PillButton("Keep off this phone", null, primary = false, onClick = gate(keepOff))
-                    DangerPill("Delete on PC too", gate(deleteOnPc))
+                    if (pcOk) DangerPill("Delete on PC too", gate(deleteOnPc))
                 }
                 Kind.CHANGED -> {
-                    PillButton("Send to PC", TfIcons.Upload, primary = true, onClick = gate(send))
-                    PillButton("Use the PC's copy", null, primary = false, onClick = gate(usePc))
+                    if (pcOk) PillButton("Send to PC", TfIcons.Upload, primary = true, onClick = gate(send))
+                    PillButton("Use the PC's copy", null, primary = !pcOk, onClick = gate(usePc))
                 }
             }
         }
+        // section 2: where this account may not delete or replace on the PC, Trueform doesn't offer it
+        if (!pcOk && kind != Kind.ADDED) T(if (kind == Kind.DELETED) "Only an admin can delete this on the PC: another account added it."
+            else "Only an admin can replace the PC's copy: another account added it.", Tf.type.caption, c.textSecondary,
+            Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), maxLines = 2)
     }
 }
 
@@ -861,20 +875,24 @@ fun DeleteSheet(paths: List<String>, title: String, sub: String, actions: UiActi
     val c = Tf.colors
     val scope = rememberCoroutineScope()
     val synced = remember(paths) { g.sync.state.value.paired && paths.any { g.sync.isSynced(it) } }
+    val pcToo = remember(paths) { synced && paths.any { g.sync.mayDeleteOnPc(it) } }
     var alsoPc by remember { mutableStateOf(false) }
     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         T("Delete \"$title\"?", Tf.type.title, maxLines = 2)
         T(sub, Tf.type.caption, c.textSecondary)
-        if (synced) {
+        if (pcToo) {
             Option(!alsoPc, "Remove from this phone", "Stays on your PC. It comes back only if you tick it again in Folders to sync.", danger = false) { alsoPc = false }
             Option(alsoPc, "Delete from phone and PC", "Your PC keeps it in Cloudform's Trash for 30 days, and you can undo it right after.", danger = true) { alsoPc = true }
+        } else if (synced) {
+            T("It leaves this phone and stays on your PC; tick it again in Folders to sync to get it back. Only an admin can delete it on the PC: another account added it.",
+                Tf.type.body, c.textSecondary, maxLines = 4)
         } else {
             T("It's deleted from this phone.", Tf.type.body, c.textSecondary)
         }
         ArmedButtons(if (alsoPc) "Delete everywhere" else "Delete", { actions.closeSheet() }, armKey = alsoPc, onConfirm = {
             actions.closeSheet()
             scope.launch {
-                val err = g.sync.deleteHere(paths, alsoPc && synced)
+                val err = g.sync.deleteHere(paths, alsoPc && pcToo)
                 if (err != null) actions.sheet(SheetKind.Message("Not deleted on the PC", err))
             }
         })

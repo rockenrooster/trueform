@@ -183,6 +183,7 @@ Each milestone ends with a build that runs on a phone and passes its exit checks
 | M9 | Settings complete, onboarding, tablet, themes, accessibility | `09-settings.md`, `04-ui-ux.md` | every setting in the registry is wired and searchable |
 | M10 | Release pipeline and updater | `10-release-updater.md` | a push to `main` publishes `build-<n>`; an older installed build updates itself |
 | M11 | Hardening and 1.0 | `11-testing-hardening.md` | all budgets measured and recorded; soak tests pass; checklist signed off by the owner |
+| M12 | Music sync with Cloudform on the PC (replaces Syncthing) | `12-sync.md` | Cloudform's `e2e-music.sh` and `scripts/sync-emulator.sh` pass; the owner's library synced and Syncthing removed |
 
 M10 does not depend on M5–M9. Pull it forward (right after M4 is a good point) once the owner wants to install
 builds from GitHub. M5 and M6 are independent of each other.
@@ -231,6 +232,7 @@ phones. `CLAUDE.md` in the project root repeats the ones that apply to every ses
 | M8 | A Bluetooth headset or car to confirm controls and metadata |
 | M10 | Go-ahead to create the public repository and push; running `scripts\release-key.ps1` (it asks for the keystore password, which no session may see or store) |
 | M11 | Sign-off on the 1.0 checklist; a decision on a license if one is wanted |
+| M12 | Merging and releasing Cloudform's `music-sync` branch; turning Music sync on and adding the music folder there; the move off Syncthing on the daily phone (`12-sync.md` section 8) |
 
 ## 10. Risks and fallbacks
 

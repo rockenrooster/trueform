@@ -148,9 +148,10 @@ class SyncEngine(
 
     /**
      * What a choice weighs: bytes chosen on the PC, and how many of them aren't on the phone yet. Libraries synced before
-     * count file by file (their index is here); others by their folders' sizes.
+     * count file by file (their index is here); others by their folders' sizes, less what their phone folder ([folders])
+     * already holds there (Syncthing's copies: adopted, not copied).
      */
-    fun weigh(rules: Map<String, Boolean>, libs: List<PcLibrary>): Pair<Long, Long> {
+    fun weigh(rules: Map<String, Boolean>, libs: List<PcLibrary>, folders: Map<Long, String>): Pair<Long, Long> {
         var chosen = 0L
         var toCopy = 0L
         for (lib in libs) {
@@ -162,10 +163,35 @@ class SyncEngine(
                     if (local[r.path]?.sha != r.sha) toCopy += r.size
                 }
             } else {
-                for (f in lib.dirs) if (SyncPlanner.chosen(SyncPlanner.key(lib.id, f.dir), rules)) { chosen += f.bytes; toCopy += f.bytes }
+                val folder = folders[lib.id]
+                for (f in lib.dirs) if (SyncPlanner.chosen(SyncPlanner.key(lib.id, f.dir), rules)) {
+                    chosen += f.bytes
+                    val here = folder?.let { File(it, f.dir).listFiles() }.orEmpty()
+                        .filter { it.isFile && (SyncPlanner.isAudio(it.name) || SyncPlanner.isArt(it.name)) }.sumOf { it.length() }
+                    toCopy += (f.bytes - here).coerceAtLeast(0)
+                }
             }
         }
         return chosen to toCopy
+    }
+
+    /**
+     * The first choice after pairing (plan section 7): the PC's top folders already in a phone folder (Syncthing's
+     * copies, say) come ticked, each library with that folder. Nothing of it here: nothing ticked.
+     */
+    fun alreadyHere(libs: List<PcLibrary>): Pair<Map<String, Boolean>, Map<Long, String>> {
+        val rules = HashMap<String, Boolean>()
+        val folders = HashMap<Long, String>()
+        for (lib in libs) {
+            val tops = lib.dirs.map { it.dir.substringBefore('/') }.filter { it.isNotEmpty() }.toSet()
+            val folder = suggestFolders(lib.name).firstOrNull { f -> f !in folders.values && tops.any { File(f, it).isDirectory } } ?: continue
+            val here = tops.filter { File(folder, it).isDirectory }
+            if (here.size == tops.size) rules[SyncPlanner.key(lib.id)] = true
+            else for (t in here) rules[SyncPlanner.key(lib.id, t)] = true
+            folders[lib.id] = folder
+        }
+        val all = libs.isNotEmpty() && libs.all { rules[SyncPlanner.key(it.id)] == true }
+        return (if (all) mapOf("" to true) else rules) to folders
     }
 
     /** Files and bytes here that a choice would remove (copies under keys no longer chosen). */
@@ -217,9 +243,37 @@ class SyncEngine(
         fun dirs(d: File) = d.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") && it.name != "Android" }.orEmpty()
         val syncthing = vols.flatMap { v -> dirs(File(v.path)).let { l1 -> l1 + l1.flatMap(::dirs) } }
             .filter { File(it, ".stfolder").exists() }.map { it.path }
-        val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "Music" }
-        val primary = vols.firstOrNull { it.primary }?.path ?: Environment.getExternalStorageDirectory().path
-        return (syncthing + "$primary/$safe").distinct()
+        return (syncthing + defaultFolder(name)).distinct()
+    }
+
+    /** Where a library lands unless its owner picks a folder: Internal storage/<its name>. */
+    private fun defaultFolder(name: String): String {
+        val primary = StorageRoots.volumes(context).firstOrNull { it.mounted && it.primary }?.path ?: Environment.getExternalStorageDirectory().path
+        return "$primary/" + name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "Music" }
+    }
+
+    /**
+     * Libraries new on the PC that the rules cover ("Everything on <PC>" ticked): each syncs to its default folder, unless
+     * that folder overlaps another library's (then it waits in Folders to sync, unticked there).
+     */
+    private fun addNew(pcLibs: List<SyncApi.Library>) {
+        val rules = db.rules()
+        var added = false
+        for (p in pcLibs) {
+            if (db.library(p.id) != null || SyncPlanner.state(SyncPlanner.key(p.id), rules) == 0) continue
+            val folder = defaultFolder(p.name)
+            if (db.libraries().any { overlap(it.folder, folder) }) continue
+            db.putLibrary(p.id, p.name, folder)
+            File(folder).mkdirs()
+            log("${p.name} is new on the PC: it syncs to ${folder.substringAfterLast('/')} on this phone")
+            added = true
+        }
+        if (added) addScanRoots()
+    }
+
+    private fun overlap(a: String, b: String): Boolean {
+        val x = a.trimEnd('/'); val y = b.trimEnd('/')
+        return x.equals(y, true) || x.startsWith("$y/", true) || y.startsWith("$x/", true)
     }
 
     // --- a run ---------------------------------------------------------------------------------------------------------
@@ -248,6 +302,7 @@ class SyncEngine(
                 pcTotals = pc.libraries.sumOf { it.files } to pc.libraries.sumOf { it.bytes }
                 _state.update { s -> s.copy(serverName = conf.serverName, offline = pc.libraries.filter { !it.online }.map { it.name },
                     indexing = pc.libraries.sumOf { it.indexing }) }
+                addNew(pc.libraries)
                 for (lib in db.libraries()) {
                     if (stopped()) break
                     val p = pc.libraries.firstOrNull { it.id == lib.id }
@@ -312,9 +367,21 @@ class SyncEngine(
         return all.filterKeys { it in keep }
     }
 
+    /**
+     * The other Trueform app that syncs this folder, if one does: the release app and the debug build on one phone must
+     * never sync the same folder (plan section 10). The folder's `.trueform/owner` names its app; an app no longer
+     * installed gives it up.
+     */
+    private fun foreign(root: File): String? {
+        val other = runCatching { File(root, ".trueform/owner").readText().trim() }.getOrNull()
+        if (other.isNullOrEmpty() || other == context.packageName) return null
+        return other.takeIf { runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess }
+    }
+
     private fun planFor(lib: SyncDb.Lib, rules: Map<String, Boolean>): List<Step>? {
         val root = File(lib.folder)
         if (!root.isDirectory || !root.canRead()) return null   // an SD card out, say: nothing here counts as deleted
+        if (foreign(root) != null) return null
         return SyncPlanner.plan(db.remote(lib.id), db.local(lib.id), walk(root)) { SyncPlanner.chosen(SyncPlanner.key(lib.id, it), rules) }
     }
 
@@ -322,6 +389,13 @@ class SyncEngine(
     private fun apply(lib: SyncDb.Lib, stopped: () -> Boolean): Int {
         val root = File(lib.folder)
         if (!root.isDirectory) root.mkdirs()
+        foreign(root)?.let {
+            fail(Problem.OTHER, "Another Trueform app ($it) syncs ${lib.folder}. Choose another phone folder for ${lib.name} in Folders to sync.")
+            return 0
+        }
+        File(root, ".trueform/owner").let { f ->
+            if (runCatching { f.readText().trim() }.getOrNull() != context.packageName) runCatching { f.parentFile?.mkdirs(); f.writeText(context.packageName) }
+        }
         val steps = planFor(lib, db.rules()) ?: run {
             fail(Problem.FOLDER_MISSING, "The folder for ${lib.name} isn't there (${lib.folder}). Is the SD card in?")
             return 0
@@ -338,7 +412,7 @@ class SyncEngine(
             // planner lists it as changed here instead of reading it again every run.
             db.putLocal(lib.id, Local(s.path, s.disk.size, if (sha == s.remote.sha) s.disk.mtime else -1, sha))
         }
-        if (adopt.isNotEmpty()) log("${lib.name}: ${adopt.size} files already here checked")
+        if (adopt.isNotEmpty()) log("${lib.name}: ${adopt.size} ${if (adopt.size == 1) "file" else "files"} already here checked")
 
         for (s in steps.filterIsInstance<Step.Move>()) {
             if (stopped()) return changed
@@ -386,6 +460,8 @@ class SyncEngine(
             bytes += s.remote.size
         }
         if (downloads.isNotEmpty()) log("${lib.name}: ${downloads.size} copied from the PC")
+        // Every download done: what is left in tmp belongs to files that changed on the PC meanwhile
+        File(root, ".trueform/tmp").listFiles()?.forEach { it.delete() }
         return changed
     }
 
@@ -405,7 +481,7 @@ class SyncEngine(
             if (f.isFile && f.length() == l.size && f.lastModified() == l.mtime && f.delete()) n++
         }
         db.dropLibrary(lib.id)
-        log("${lib.name} is no longer on the PC: $n copies removed")
+        log("${lib.name} is no longer on the PC: $n ${if (n == 1) "copy" else "copies"} removed")
         return n
     }
 
@@ -440,7 +516,9 @@ class SyncEngine(
         File(root, ".trueform/.nomedia").let { if (!it.exists()) runCatching { it.createNewFile() } }
         try {
             if (tmp.length() > r.size) tmp.delete()
-            api.download(lib.id, r.path, tmp) { got -> _state.update { it.copy(progress = Progress(i, n, before + got, total, r.path)) } }
+            val had = tmp.length()
+            if (had > 0) log("${r.path}: resuming at ${human(had)}")
+            api.download(lib.id, r.path, tmp) { got -> _state.update { it.copy(progress = Progress(i, n, before + had + got, total, r.path)) } }
             if (tmp.length() != r.size || sha256(tmp) != r.sha) {
                 tmp.delete()
                 log("${r.path} arrived damaged or changed on the PC meanwhile; trying again next time")
@@ -665,9 +743,15 @@ class SyncEngine(
         }
     }
 
-    /** Whether a path holds synced copies (the Delete sheet then offers "Delete from phone and PC"). */
+    /** Whether a path holds synced copies (the Delete sheet then offers "Remove from this phone"). */
     fun isSynced(path: String): Boolean = locate(path)?.let { (lib, rel) ->
         db.local(lib.id).values.any { !it.phoneOnly && (rel.isEmpty() || it.path == rel || it.path.startsWith("$rel/")) }
+    } ?: false
+
+    /** Whether this account may delete some of a path's synced copies on the PC ("Delete from phone and PC"). */
+    fun mayDeleteOnPc(path: String): Boolean = locate(path)?.let { (lib, rel) ->
+        val remote = db.remote(lib.id)
+        db.local(lib.id).values.any { !it.phoneOnly && (rel.isEmpty() || it.path == rel || it.path.startsWith("$rel/")) && remote[it.path]?.deletable == true }
     } ?: false
 
     /**

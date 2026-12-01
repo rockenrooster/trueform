@@ -578,3 +578,48 @@ Left open after this session (21–22 November):
   full-height loud ones; the electronic track's whole-track view shows its ramp-in and both breakdown dips, as on the
   PC. Under the emulator's ARM translation the analysis ran at about four times real time, so the bars filled in over
   about a minute.
+
+## M12 — Music sync with Cloudform on the PC (2026-11-30)
+
+Plan: `docs/plan/12-sync.md` (the owner's answers in its section 12). The PC side is in the Cloudform repository, branch
+`music-sync` (worktree `D:\Stuff\DevFolder\Cloudform-music-sync`), not merged into its `main` and not pushed.
+
+- **Cloudform (S1).** Settings → Music sync, off by default (off, every music route answers 404 `music_sync_off`).
+  Music libraries (kind `music`) stay out of Photos, the photo scanner, backups and groups. A music index in the cache
+  database (audio, and artwork in folders that hold audio) with SHA-256 and a change feed (sequence numbers,
+  tombstones, `cache_id`), fed by the folder watcher and a checksum worker. Trueform phones (devices with
+  `app = trueform`) may call only `/music/*`, `/device/me` and `/trash*`. Uploads never overwrite, except a replace
+  that names the PC copy's checksum; deletes and replaces go to the Trash, only while the PC copy is unchanged, and only
+  where the account may (an admin any file, another account what its phones sent; the feed's `deletable` tells the
+  phone). An alert per delete batch; a file restored from the Trash is published at once. Web: Settings → Music sync
+  (the switch, music folders and who may sync each, phones and their status, pairing by QR code).
+- **Trueform (S2, S3).** `sync/`: `SyncPlanner` (pure, JVM-tested), `SyncDb` (its own `sync.db`), `SyncApi`
+  (`HttpURLConnection`), `SyncEngine`, `SyncJob` (JobScheduler: periodic, "Sync now" as a user-initiated job on
+  Android 14+, a quick run at app start). `ui/sync/`: the library's review pill and sync line, Sync, Pair (also from a
+  `trueform://pair` link), Folders to sync, Review, the Delete sheet in the song and folder menus; Settings → Sync. No
+  new dependencies.
+- **Decided:** sync state in `sync.db`, not `library.db` (whose `onUpgrade` drops every table). Pairing a Trueform
+  phone lives on Cloudform's Music sync page, not as a "Which app?" question under Devices. Music libraries can't be in
+  groups. `.trueform/owner` holds only the app's package; an app no longer installed gives the folder up. No
+  `If-Range`: a download resumed after a change on the PC fails the checksum and is fetched whole next run, and
+  `.trueform/tmp` is emptied after a full pass. The plan file says all of this.
+- **Found by the checks and fixed** (besides what the commits list): a family account's phone could replace a PC file
+  it didn't add ("Send to PC" of a copy changed on the phone trashed the PC's); "Delete on PC" was offered where the
+  account may not delete; before the first sync, Folders to sync counted Syncthing's copies already on the phone as
+  still to copy (Save could be refused for room the phone didn't need) and didn't tick them; a library new on the PC
+  never synced under "Everything"; the folder-owner marker and the battery prompt at pairing were missing.
+- **Verified.** Cloudform: `cargo test -p cf-server` 44 passed; `scripts/e2e-music.sh` 18 checks passed; svelte-check
+  0 errors; the Music sync page and its pairing dialog looked at in headless Edge. Trueform: 56 JVM tests passed;
+  `scripts/sync-emulator.sh` 21 steps passed on `Trueform_API35` (x86_64, the arm64 app under translation) against
+  `cloudform.exe serve`: Syncthing's copies adopted; every Review choice; PC adds, edits, renames (moved, not copied
+  again) and deletes; delete on the PC and Undo; Trueform's Delete both ways; 12 removals held for one OK; a library
+  new on the PC; one library offline while the other synced; 2,000 files copied in 71 s and, unticked, removed in
+  20 s; a run killed mid-download went on from 26 MB; with Wi-Fi off the periodic job waited for an unmetered network;
+  a family account refused on others' files and deleting its own. On screen (emulator): a `trueform://pair` link,
+  pairing, the battery prompt, Folders to sync opening with what was already on the phone ticked (168 MB there, 225 KB
+  to copy) and the run that followed (5 copies checked and kept, 2 copied); Review and the Delete sheet for a family
+  account; Sync and Settings → Sync. "Sync now" ran as a user-initiated job (`dumpsys jobscheduler`: started as UIJ,
+  ended with `jobFinished`).
+- **Not verified:** a real phone (the owner wants the emulator for now); the owner's library and the move off
+  Syncthing (S4, plan section 8); the installed Cloudform service; plain HTTP over the home network; a folder refused
+  because another installed build claimed it (only the takeover of an uninstalled one ran); OnePlus's battery manager.

@@ -1,6 +1,7 @@
 # M12 — Music sync with the PC
 
-Proposal of 2026-11-30, updated the same day with the owner's answers (section 12). Not started.
+Proposal of 2026-11-30, updated the same day with the owner's answers (section 12). S1 to S3 are built and checked on
+the emulator (`docs/PROGRESS.md`, M12); S4, the move off Syncthing, needs the owner.
 Screens: `docs/design/sync-mockup.html`. Read with `cloudform-plan.md`, `docs/architecture.md` and `docs/api.md` in
 the Cloudform repository: most of the PC side already exists there.
 
@@ -77,9 +78,9 @@ Music libraries set up on the PC,                      one phone folder per chos
 1. **Settings → Music sync:** the switch, the music libraries (each one any folder on the PC; added, renamed and
    removed there) and the Trueform phones with their state.
 2. **Library kind `music`.** Added from Settings → Music sync, or from Settings → Libraries with the kind set to
-   Music. Music libraries never show in Photos, Albums, the timeline or search. Who sees which: Cloudform's existing
-   rules (a library in a group is its members'; otherwise admins' and the accounts it's ticked for). A music library
-   must be writable to receive music from phones.
+   Music. Music libraries never show in Photos, Albums, the timeline or search. Who sees which: admins, and the
+   accounts ticked for it under Settings → Music sync (music libraries can't be in groups, and their ticks stay off
+   the Users page). A music library must be writable to receive music from phones.
 3. **Music index** in the cache database, for syncable files only (section 2): library, path, size, mtime, SHA-256,
    a change sequence number, and tombstones for deleted paths. Images count only while their folder holds audio; a
    folder that gains its first or loses its last audio file updates its images' entries. Hashes are computed once per
@@ -89,31 +90,32 @@ Music libraries set up on the PC,                      one phone folder per chos
    re-adopt by hash, nothing downloads again.
    - SHA-256 rather than Cloudform's BLAKE3: Android has SHA-256 built in and hardware-accelerated; BLAKE3 would need
      a library in Trueform.
-4. **Device scope `music`.** Devices → Pair a phone asks "Which app?": Cloudform (photos) or Trueform (music, offered
-   while Music sync is on). The QR code holds `trueform://pair?server=…&code=…`. A Trueform device may call only
-   `/music/*`, `/device/me` and Trash restores of its own deletes, and is revoked like any device. Any account can
-   pair its phones; each phone sees its account's music libraries.
+4. **Device scope `music`.** Settings → Music sync → Pair a phone shows the QR code for Trueform; it holds
+   `trueform://pair?server=…&code=…`. Devices lists Trueform phones as "Syncs music only". A Trueform device may call
+   only `/music/*`, `/device/me` and `/trash*` (Undo restores its deletes), and is revoked like any device. Any
+   account can pair its phones; each phone sees its account's music libraries.
 5. **Routes** (device token, scope `music`):
 
 | Method | Path | Body → Response |
 |---|---|---|
 | GET | `/api/v1/music/libraries` | → the music libraries the account sees: id, name, online, writable, files, bytes, indexing progress |
 | GET | `/api/v1/music/folders?library=` | → `[{dir, files, bytes}]`: every folder's own syncable files (the phone adds up subtrees for Folders to sync) |
-| GET | `/api/v1/music/changes?library=&cache_id=&since=&limit=` | → `{cache_id, cursor, entries: [{path, size, mtime, sha256, deleted}], more}`, limit ≤ 5000; asked only for libraries with something chosen |
+| GET | `/api/v1/music/changes?library=&cache_id=&since=&limit=` | → `{cache_id, reset, cursor, entries: [{path, size, mtime, sha256, deleted, deletable}], more}`, limit ≤ 5000; asked only for libraries with something chosen. `deletable`: this account may delete or replace the file on the PC (section 2), so Trueform offers it only there |
 | GET | `/api/v1/music/file?library=&path=` | → the bytes; Range and `If-Range` (ETag = SHA-256) |
-| POST | `/api/v1/music/uploads` | `{library, path, size, sha256, replaces?}` → `UploadState`; then the backup routes' chunk PUT and commit. Lands at that path and never over a file (`409 exists` with the PC file's SHA-256), unless `replaces` names the SHA-256 of the PC copy being replaced: that copy goes to the Trash first. The file is recorded as this account's. |
+| POST | `/api/v1/music/uploads` | `{library, path, size, sha256, replaces?}` → `UploadState`; then the backup routes' chunk PUT and commit. Lands at that path and never over a file (`409 exists` with the PC file's SHA-256), unless `replaces` names the SHA-256 of the PC copy being replaced: that copy goes to the Trash first, so the delete rule applies (403 otherwise). The file is recorded as this account's. |
 | POST | `/api/v1/music/delete` | `{library, items: [{path, sha256}], dry_run}` → `{trashed: [{path, trash_id}], refused: [{path, reason}]}`. At most 200 per call, to the Trash, only what this account may delete (section 2), and only while the PC file's SHA-256 still equals the phone's: a file edited on the PC since is refused. |
 | PUT | `/api/v1/music/status` | `{files, bytes, waiting, decisions, last_sync}` → 204, shown under Settings → Music sync |
 
    Errors: `404 music_sync_off`; `503 library_offline` pauses that library only (drive missing: the existing marker
    check); `507 disk_full` (uploads only).
-6. **Web app:** the switch and its page; the library kind; the pairing choice; an alert per delete batch from a phone
+6. **Web app:** the switch and its page (music folders, who may sync each, phones, pairing); an alert per delete batch from a phone
    ("<phone> moved 5 songs to the Trash: Velvet Motor / Paper Lanterns. Restore within 30 days."). Music deletes list
    and restore in the existing Trash page.
-7. **Tests:** `scripts/e2e-smoke.sh` gains the music routes (curl): switched off → 404; two libraries and their
-   folder sizes; a Range download; an upload; a refused overwrite; a delete to the Trash and its restore; refused
-   deletes by another account and after an edit on the PC; an image-only folder not indexed; 503 for a library whose
-   drive marker is gone while the other library still answers.
+7. **Tests:** `scripts/e2e-music.sh`, a script of its own beside `e2e-smoke.sh` (curl against `cloudform serve`):
+   switched off → 404; two libraries and their folder sizes; a Range download; an upload; a refused overwrite; a
+   delete to the Trash and its restore; refused deletes and replaces by another account and after an edit on the PC;
+   the feed's `deletable` per account; an image-only folder not indexed; 503 for a library whose drive marker is gone
+   while the other library still answers.
 
 ## 6. Trueform (phone): what is new
 
@@ -121,15 +123,17 @@ Package `sync/` (`SyncApi`, `SyncPlanner`, `SyncEngine`, `SyncJob`) and `ui/sync
 `HttpURLConnection` (as in the updater), `MessageDigest` SHA-256, `JobScheduler`, and the phone's own camera app
 for the QR code (Android opens Trueform from the `trueform://pair` link, the way Cloudform's app is opened).
 
-### 6.1 Data (next database version)
+### 6.1 Data (`sync.db`, a database of its own)
+
+Not in `library.db`: its `onUpgrade` drops every table, so its version must never move for sync.
 
 ```
-sync_libraries(id PK, name, phone_folder, cache_id, cursor)   chosen libraries and where each lands on the phone
-sync_remote(library, path, size, mtime, sha256, seq)          the PC's index of chosen libraries; key (library, path)
-sync_local(library, path, size, mtime, sha256, state)         what sync placed or adopted; state SYNCED or PHONE_ONLY
-sync_rules(path PK, included)                                 "" everything, "<library id>" a library,
-                                                              "<library id>/<dir>" a folder or file; the longest
-                                                              matching prefix wins, as in scan_roots
+libraries(id PK, name, folder, cache_id, cursor)       chosen libraries and where each lands on the phone
+remote(library, path, size, mtime, sha, deletable)     the PC's index of chosen libraries; key (library, path)
+local(library, path, size, mtime, sha, phone_only)     what sync placed or adopted; phone_only: kept on this phone only
+rules(path PK, included)                               "" everything, "<library id>" a library, "<library id>/<dir>"
+                                                       a folder or file; the longest matching prefix wins
+log(id, at, text)                                      Settings → Sync → Sync log (the last 500 lines)
 ```
 
 Each chosen library lands in a phone folder of its own: `Internal storage/<library name>` by default (a library named
@@ -143,7 +147,7 @@ since `allowBackup` is on.
 
 ### 6.2 A sync run
 
-`SyncEngine.run()`, one at a time, safe to stop at any point. Libraries go one after another; an offline one is
+`SyncEngine.runSync()`, one at a time, safe to stop at any point. Libraries go one after another; an offline one is
 skipped with its reason.
 
 1. Fetch `/music/changes` since the library's cursor into `sync_remote` (all of it when `cache_id` changed or the
@@ -182,8 +186,8 @@ Send to PC uses Cloudform's chunked upload: 8 MiB chunks, resumable, the PC chec
 - "Sync now": a user-initiated data-transfer job on Android 14 and later (no time limit, a progress notification).
   On older Android it is a normal job, which Android stops after about 10 minutes; the next run continues where it
   stopped (downloads resume).
-- The OnePlus battery manager: the existing battery-restriction prompt (Settings → Cast) moves to a shared place
-  and is offered at pairing.
+- The OnePlus battery manager: right after pairing, Trueform asks to run without battery restrictions (the casting
+  prompt's request, with words for sync), unless it already does.
 
 ### 6.5 Permissions and network
 
@@ -235,6 +239,9 @@ Today the PC sends (Send Only) and the phone receives (Receive Only): the phone 
 `SyncPlanner` gets the JVM tests (every row of section 2, what syncs, adopt, moves, frozen files, the removal limit,
 rule prefixes across libraries): it is the one piece that must never be wrong, and it needs no phone.
 
+The checks: `scripts/e2e-music.sh` in Cloudform (S1); `scripts/sync-emulator.sh <cloudform checkout> <serial>` here
+(S2 and S3: the debug app driven by its `sync_*` debug commands against `cloudform.exe serve`).
+
 ## 10. Pitfalls
 
 - Don't compare phone dates with PC dates: setting a file's date can fail on Android storage. `sync_local` keeps
@@ -245,9 +252,10 @@ rule prefixes across libraries): it is the one piece that must never be wrong, a
 - A cover image that sync adds or replaces: clear `art_hash` of the tracks in that folder, or the old picture stays
   in Trueform's artwork cache.
 - The release app and the `.debug` build on one phone must never sync one folder. Each phone folder holds
-  `.trueform/owner` (package and pairing id), and another Trueform refuses it. Tests use their own folders.
-- A Range download of a file that changed on the PC meanwhile: `If-Range` returns the whole new file, and the hash
-  check catches anything else.
+  `.trueform/owner` (the app's package), and another Trueform refuses it while that app is installed. Tests use their
+  own folders.
+- A download resumed after the file changed on the PC: the hash check catches it, the copy is dropped and fetched
+  whole on the next run, and what is left in `.trueform/tmp` after a full pass is deleted.
 - A library renamed on the PC keeps its id: its phone folder stays where it is.
 
 ## 11. Not in this plan (later, if wanted)
@@ -267,5 +275,6 @@ rule prefixes across libraries): it is the one piece that must never be wrong, a
 | Phones | One now; adding more must be possible |
 | A Delete action inside Trueform | Yes |
 | What syncs | Music files and artwork only |
+| The library (said during the work) | `D:\Music\Music`: 721 audio files, 9.0 GB, no images, 55 folders with music, on a DrivePool (CoveFS) pool; Syncthing's `.stfolder` at its root |
 
-The library's size wasn't given: the design assumes Cloudform's scale (up to 500,000 files and a few TB).
+The design still holds at Cloudform's scale (up to 500,000 files and a few TB).

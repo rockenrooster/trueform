@@ -164,8 +164,18 @@ class DebugReceiver : BroadcastReceiver() {
                 val chosen = g.sync.pcLibraries().filter { dev.trueform.player.sync.SyncPlanner.state(dev.trueform.player.sync.SyncPlanner.key(it.id), rules) != 0 }
                 g.sync.saveChoice(rules, chosen.associate { it.id to (it.name to (it.folder ?: if (chosen.size == 1) base else "$base/${it.name}")) })
             }
+            "sync_here" -> {   // what Folders to sync shows first after pairing: ticks, phone folders, bytes chosen and to copy
+                val libs = g.sync.pcLibraries()
+                return withContext(Dispatchers.IO) {
+                    val (rules, folders) = g.sync.alreadyHere(libs)
+                    val (chosen, toCopy) = g.sync.weigh(rules, libs, folders)
+                    JSONObject().put("rules", JSONObject(rules)).put("folders", JSONObject(folders.mapKeys { "${it.key}" }))
+                        .put("chosen", chosen).put("toCopy", toCopy).toString()
+                }
+            }
+            "sync_now" -> dev.trueform.player.sync.SyncJob.syncNow(g.app, g.settings)   // the Sync now button (the app on screen)
             "sync_run" -> g.io.launch { g.sync.runSync() }   // poll with sync_state: a broadcast can't wait that long
-            "sync_state" -> g.sync.refresh()
+            "sync_state" -> if (!g.sync.state.value.running) g.sync.refresh()   // a run holds the lock for minutes: answer at once
             "sync_decide" -> {   // --es kind ADDED|DELETED|CHANGED --es action send|keep|putback|keepoff|deletepc|usepc
                 val kind = dev.trueform.player.sync.SyncPlanner.Kind.valueOf(i.getStringExtra("kind") ?: "ADDED")
                 val ds = g.sync.state.value.decisions.filter { it.kind == kind }
@@ -196,6 +206,8 @@ class DebugReceiver : BroadcastReceiver() {
             .put("waiting", s.waiting).put("phoneOnly", s.phoneOnly).put("pcOnly", s.pcOnly).put("libraries", s.libraries)
             .put("askRemove", s.askRemove?.first ?: 0).put("lastSync", s.lastSync).put("offline", JSONArray(s.offline))
             .put("decisions", JSONArray(s.decisions.map { "${it.kind} ${it.libraryName}/${it.path}" }))
+            .put("pcDeletable", JSONArray(s.decisions.filter { it.remote?.deletable == true }.map { "${it.kind} ${it.libraryName}/${it.path}" }))
+            .put("rules", JSONObject(withContext(Dispatchers.IO) { g.sync.rules() }))
             .put("tracks", withContext(Dispatchers.IO) { g.library.trackCount() })
             .put("log", JSONArray(withContext(Dispatchers.IO) { g.sync.logLines() }.take(12).map { it.second }))
         Log.i("TFSYNC", o.toString())

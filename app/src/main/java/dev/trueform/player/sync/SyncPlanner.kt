@@ -7,8 +7,8 @@ package dev.trueform.player.sync
  * becomes a [Step.Decide] and nothing touches it until its owner decides.
  */
 object SyncPlanner {
-    /** A file in the PC's index. */
-    data class Remote(val path: String, val size: Long, val mtime: Long, val sha: String)
+    /** A file in the PC's index; [deletable]: this account may delete or replace it there (the PC checks again). */
+    data class Remote(val path: String, val size: Long, val mtime: Long, val sha: String, val deletable: Boolean = true)
 
     /** What sync placed or adopted here; [phoneOnly]: its owner keeps it on the phone only. */
     data class Local(val path: String, val size: Long, val mtime: Long, val sha: String, val phoneOnly: Boolean = false)

@@ -22,6 +22,11 @@
     <!-- Music sync with the PC (docs/plan/12-sync.md 6.5): "Sync now" as a user-initiated transfer, the periodic job after a restart -->
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- music sync: whether the other build (release or debug) that claimed a phone folder is still installed -->
+    <queries>
+        <package android:name="dev.trueform.player" />
+        <package android:name="dev.trueform.player.debug" />
+    </queries>
 
     <application
         android:name=".TrueformApp"

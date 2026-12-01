@@ -11,7 +11,7 @@ import dev.trueform.player.sync.SyncPlanner.Remote
  * libraries: the PC's music libraries this phone has a folder for. remote: the PC's index of those. local: what sync
  * placed or adopted here. rules: the chosen folders (SyncPlanner keys). log: what sync did, for Settings → Sync → Sync log.
  */
-class SyncDb(context: Context) : SQLiteOpenHelper(context, "sync.db", null, 1) {
+class SyncDb(context: Context) : SQLiteOpenHelper(context, "sync.db", null, 2) {
     data class Lib(val id: Long, val name: String, val folder: String, val cacheId: String, val cursor: Long)
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -20,13 +20,18 @@ class SyncDb(context: Context) : SQLiteOpenHelper(context, "sync.db", null, 1) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE libraries(id INTEGER PRIMARY KEY, name TEXT NOT NULL, folder TEXT NOT NULL, cache_id TEXT NOT NULL DEFAULT '', cursor INTEGER NOT NULL DEFAULT 0)")
-        db.execSQL("CREATE TABLE remote(library INTEGER NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL, sha TEXT NOT NULL, PRIMARY KEY(library, path))")
+        db.execSQL("CREATE TABLE remote(library INTEGER NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL, sha TEXT NOT NULL, deletable INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(library, path))")
         db.execSQL("CREATE TABLE local(library INTEGER NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL, sha TEXT NOT NULL, phone_only INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(library, path))")
         db.execSQL("CREATE TABLE rules(path TEXT PRIMARY KEY, included INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE log(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, text TEXT NOT NULL)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit   // version 1: nothing to migrate yet
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {   // remote.deletable: the change feed comes again whole to fill it
+            db.execSQL("ALTER TABLE remote ADD COLUMN deletable INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE libraries SET cache_id = '', cursor = 0")
+        }
+    }
 
     private inline fun <T> tx(block: SQLiteDatabase.() -> T): T {
         val db = writableDatabase
@@ -67,28 +72,30 @@ class SyncDb(context: Context) : SQLiteOpenHelper(context, "sync.db", null, 1) {
 
     // --- the PC's index ----------------------------------------------------------------------------------------------
 
-    fun remote(lib: Long): Map<String, Remote> = readableDatabase.rawQuery("SELECT path, size, mtime, sha FROM remote WHERE library = ?", arrayOf("$lib")).use { c ->
-        HashMap<String, Remote>(c.count).apply { while (c.moveToNext()) put(c.getString(0), Remote(c.getString(0), c.getLong(1), c.getLong(2), c.getString(3))) }
+    fun remote(lib: Long): Map<String, Remote> = readableDatabase.rawQuery("SELECT path, size, mtime, sha, deletable FROM remote WHERE library = ?", arrayOf("$lib")).use { c ->
+        HashMap<String, Remote>(c.count).apply {
+            while (c.moveToNext()) put(c.getString(0), Remote(c.getString(0), c.getLong(1), c.getLong(2), c.getString(3), c.getInt(4) != 0))
+        }
     }
 
     /** Applies a page of the change feed; [reset] first forgets what was known. */
     fun applyChanges(lib: Long, reset: Boolean, entries: List<SyncApi.Entry>, cacheId: String, cursor: Long) = tx {
         if (reset) delete("remote", "library = ?", arrayOf("$lib"))
-        val put = compileStatement("INSERT OR REPLACE INTO remote(library, path, size, mtime, sha) VALUES (?, ?, ?, ?, ?)")
+        val put = compileStatement("INSERT OR REPLACE INTO remote(library, path, size, mtime, sha, deletable) VALUES (?, ?, ?, ?, ?, ?)")
         val del = compileStatement("DELETE FROM remote WHERE library = ? AND path = ?")
         for (e in entries) {
             if (e.deleted) {
                 del.clearBindings(); del.bindLong(1, lib); del.bindString(2, e.path); del.executeUpdateDelete()
             } else {
                 put.clearBindings(); put.bindLong(1, lib); put.bindString(2, e.path); put.bindLong(3, e.size); put.bindLong(4, e.mtime)
-                put.bindString(5, e.sha); put.executeInsert()
+                put.bindString(5, e.sha); put.bindLong(6, if (e.deletable) 1 else 0); put.executeInsert()
             }
         }
         execSQL("UPDATE libraries SET cache_id = ?, cursor = ? WHERE id = ?", arrayOf<Any>(cacheId, cursor, lib))
     }
 
-    fun putRemote(lib: Long, r: Remote) = writableDatabase.execSQL("INSERT OR REPLACE INTO remote(library, path, size, mtime, sha) VALUES (?, ?, ?, ?, ?)",
-        arrayOf<Any>(lib, r.path, r.size, r.mtime, r.sha))
+    fun putRemote(lib: Long, r: Remote) = writableDatabase.execSQL("INSERT OR REPLACE INTO remote(library, path, size, mtime, sha, deletable) VALUES (?, ?, ?, ?, ?, ?)",
+        arrayOf<Any>(lib, r.path, r.size, r.mtime, r.sha, if (r.deletable) 1 else 0))
 
     fun dropRemote(lib: Long, path: String) = writableDatabase.delete("remote", "library = ? AND path = ?", arrayOf("$lib", path))
 

@@ -48,7 +48,7 @@ class SyncApi(private val conf: SyncConf, private val userAgent: String) {
     data class Library(val id: Long, val name: String, val online: Boolean, val writable: Boolean, val files: Long, val bytes: Long, val indexing: Long)
     data class Libraries(val serverName: String, val cacheId: String, val altUrls: List<String>, val libraries: List<Library>)
     data class Folder(val dir: String, val files: Long, val bytes: Long)
-    data class Entry(val path: String, val size: Long, val mtime: Long, val sha: String, val deleted: Boolean)
+    data class Entry(val path: String, val size: Long, val mtime: Long, val sha: String, val deleted: Boolean, val deletable: Boolean)
     data class Changes(val cacheId: String, val reset: Boolean, val cursor: Long, val more: Boolean, val entries: List<Entry>)
     data class Upload(val id: String, val offset: Long, val chunk: Long)
     data class Deleted(val trashed: List<Pair<String, Long>>, val refused: List<Pair<String, String>>)
@@ -153,7 +153,7 @@ class SyncApi(private val conf: SyncConf, private val userAgent: String) {
         val a = j.getJSONArray("entries")
         return Changes(j.getString("cache_id"), j.getBoolean("reset"), j.getLong("cursor"), j.getBoolean("more"), List(a.length()) {
             val e = a.getJSONObject(it)
-            Entry(e.getString("path"), e.getLong("size"), e.getLong("mtime"), e.getString("sha256"), e.getBoolean("deleted"))
+            Entry(e.getString("path"), e.getLong("size"), e.getLong("mtime"), e.getString("sha256"), e.getBoolean("deleted"), e.optBoolean("deletable"))
         })
     }
 
