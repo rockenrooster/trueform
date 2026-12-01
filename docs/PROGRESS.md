@@ -581,8 +581,9 @@ Left open after this session (21–22 November):
 
 ## M12 — Music sync with Cloudform on the PC (2026-11-30)
 
-Plan: `docs/plan/12-sync.md` (the owner's answers in its section 12). The PC side is in the Cloudform repository, branch
-`music-sync` (worktree `D:\Stuff\DevFolder\Cloudform-music-sync`), not merged into its `main` and not pushed.
+Plan: `docs/plan/12-sync.md` (the owner's answers in its section 12). The PC side was built on Cloudform's branch
+`music-sync` and merged into its `main` on 1 December (`d1451b4`, after its build, unit tests, `e2e-smoke.sh`,
+`e2e-music.sh` and svelte-check passed on the merge); both repositories pushed the same day (Trueform `974c51b`).
 
 - **Cloudform (S1).** Settings → Music sync, off by default (off, every music route answers 404 `music_sync_off`).
   Music libraries (kind `music`) stay out of Photos, the photo scanner, backups and groups. A music index in the cache
