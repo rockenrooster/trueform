@@ -1,7 +1,12 @@
 package dev.trueform.player.ui.sync
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
@@ -19,6 +24,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -362,6 +368,19 @@ private fun PairScreen(actions: UiActions) {
     var link by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // the PC's QR code, read in the app (Cloudform's app does the same); a code read once is handled once
+    var scanning by remember { mutableStateOf(false) }
+    var handled by remember { mutableStateOf(false) }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        scanning = ok
+        if (!ok) error = "Trueform needs the camera to read the code. Or paste the link below."
+    }
+    fun scan() {
+        error = null
+        handled = false
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanning = true
+        else askCamera.launch(Manifest.permission.CAMERA)
+    }
     fun pair(l: String) = scope.launch {
         busy = true
         error = null
@@ -386,14 +405,16 @@ private fun PairScreen(actions: UiActions) {
         TopRow("Sync", onBack = { g.sync.pendingLink.value = null; actions.back() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(c.waveLow, c.waveMid, c.waveHigh))),
-                contentAlignment = Alignment.Center) { Icon(TfIcons.Refresh, null, Modifier.size(38.dp), tint = c.bg) }
-            T("Sync with your PC", Tf.type.display.copy(fontSize = 26.sp, lineHeight = 32.sp), maxLines = 2)
-            T("Your PC keeps the master copy of your music. Trueform copies the folders you choose and keeps them up to date.",
-                Tf.type.body.copy(fontSize = 15.sp, lineHeight = 22.sp), c.textSecondary, maxLines = 5)
-            Promise(TfIcons.Computer, "Changes on your PC reach this phone by themselves.")
-            Promise(TfIcons.Phone, "Changes on this phone wait for your OK before they touch the PC.")
-            Promise(TfIcons.Delete, "Nothing on the PC is deleted without asking, and deleted files wait in Cloudform's Trash for 30 days.")
+            if (!scanning) {   // while the camera is on, it sits at the top
+                Box(Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(c.waveLow, c.waveMid, c.waveHigh))),
+                    contentAlignment = Alignment.Center) { Icon(TfIcons.Refresh, null, Modifier.size(38.dp), tint = c.bg) }
+                T("Sync with your PC", Tf.type.display.copy(fontSize = 26.sp, lineHeight = 32.sp), maxLines = 2)
+                T("Your PC keeps the master copy of your music. Trueform copies the folders you choose and keeps them up to date.",
+                    Tf.type.body.copy(fontSize = 15.sp, lineHeight = 22.sp), c.textSecondary, maxLines = 5)
+                Promise(TfIcons.Computer, "Changes on your PC reach this phone by themselves.")
+                Promise(TfIcons.Phone, "Changes on this phone wait for your OK before they touch the PC.")
+                Promise(TfIcons.Delete, "Nothing on the PC is deleted without asking, and deleted files wait in Cloudform's Trash for 30 days.")
+            }
             val p = pending
             if (p != null) {
                 val host = remember(p) { g.sync.parseLink(p)?.first?.let { Uri.parse(it).host } }
@@ -410,10 +431,25 @@ private fun PairScreen(actions: UiActions) {
                 Card {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Step(1, "On your PC, open Cloudform and choose Settings › Music sync › Pair a phone.")
-                        Step(2, "Point this phone's camera at the code and tap the link it shows.")
+                        Step(2, "Scan the code it shows with this phone.")
+                        if (scanning) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(Color.Black)) {
+                                QrScanner(onCode = { text ->
+                                    when {
+                                        handled -> Unit
+                                        g.sync.parseLink(text) != null -> { handled = true; scanning = false; pair(text) }
+                                        text.startsWith("cloudform://") -> error = "That code is for Cloudform's photo app. For Trueform, choose Settings › Music sync › Pair a phone in Cloudform."
+                                        else -> error = "That isn't a Trueform pairing code."
+                                    }
+                                }, Modifier.fillMaxSize())
+                            }
+                            PillButton("Stop scanning", null, primary = false) { scanning = false }
+                        } else {
+                            PillButton(if (busy) "Pairing…" else "Scan the code", null, primary = true) { if (!busy) scan() }
+                        }
                     }
                 }
-                T("Or paste the link shown under the code:", Tf.type.label, c.textSecondary)
+                T("Or paste a pairing link (trueform://pair…), from another scanner app, say:", Tf.type.label, c.textSecondary, maxLines = 2)
                 Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).background(c.surface2).padding(horizontal = 14.dp),
                     contentAlignment = Alignment.CenterStart) {
                     if (link.isEmpty()) T("trueform://pair?…", Tf.type.body, c.textTertiary)

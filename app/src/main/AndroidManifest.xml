@@ -22,6 +22,9 @@
     <!-- Music sync with the PC (docs/plan/12-sync.md 6.5): "Sync now" as a user-initiated transfer, the periodic job after a restart -->
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- music sync: pairing reads the PC's QR code; phones without a camera paste the link instead -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- music sync: whether the other build (release or debug) that claimed a phone folder is still installed -->
     <queries>
         <package android:name="dev.trueform.player" />

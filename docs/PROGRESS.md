@@ -624,3 +624,17 @@ Plan: `docs/plan/12-sync.md` (the owner's answers in its section 12). The PC sid
 - **Not verified:** a real phone (the owner wants the emulator for now); the owner's library and the move off
   Syncthing (S4, plan section 8); the installed Cloudform service; plain HTTP over the home network; a folder refused
   because another installed build claimed it (only the takeover of an uninstalled one ran); OnePlus's battery manager.
+
+## Follow-up — pairing reads the QR code in Trueform (2026-11-30)
+
+- **"Trueform isn't pulling up the camera for the qr code scan"** (the owner, pairing the 12R). The plan left the code
+  to the phone's camera app (it holds a `trueform://pair` link), and the Pair screen said so; the owner looked for the
+  camera in Trueform, as Cloudform's app has one, and a camera app may not open a custom-scheme link anyway. The Pair
+  screen now has "Scan the code": it asks for the camera, shows it at the top of the screen (the intro steps aside) and
+  pairs as soon as it reads a Trueform code; a code for Cloudform's photo app gets its own message. `QrScanner.kt` is
+  Cloudform's scanner (CameraX and ZXing's core), M12's only new dependencies; the `CAMERA` permission, with the camera
+  not required to install. Cloudform's pairing dialog now points to the scan button (Cloudform `7fc35f3`).
+- Checked: `QrDecodeTest` (a pairing link in a camera frame with padded rows decodes; a frame without a code reads
+  nothing); on the emulator, in the debug and the R8 staging builds, the button asks for the camera, the preview shows
+  its picture inside the rounded frame and the reader gets its frames (640 × 480, about 30 a second). Not checked: a
+  real code read through a camera (the emulator's cameras can't be pointed at one headless), the owner's phone.

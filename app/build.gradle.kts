@@ -116,6 +116,11 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
     implementation(libs.media3.cast)
+    // music sync's pairing: the QR code read in the app, as Cloudform's app does (docs/plan/12-sync.md 6)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)   // Android's org.json is a stub in JVM tests

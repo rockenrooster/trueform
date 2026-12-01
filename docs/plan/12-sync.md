@@ -119,9 +119,11 @@ Music libraries set up on the PC,                      one phone folder per chos
 
 ## 6. Trueform (phone): what is new
 
-Package `sync/` (`SyncApi`, `SyncPlanner`, `SyncEngine`, `SyncJob`) and `ui/sync/`. **No new dependencies:**
-`HttpURLConnection` (as in the updater), `MessageDigest` SHA-256, `JobScheduler`, and the phone's own camera app
-for the QR code (Android opens Trueform from the `trueform://pair` link, the way Cloudform's app is opened).
+Package `sync/` (`SyncApi`, `SyncPlanner`, `SyncEngine`, `SyncJob`) and `ui/sync/`. `HttpURLConnection` (as in the
+updater), `MessageDigest` SHA-256 and `JobScheduler`. The QR code is read in the app, as Cloudform's app does:
+CameraX and ZXing's core, the only new dependencies (the plan first left it to the phone's camera app, but the owner
+looked for the camera in Trueform, and a camera app may not open a `trueform://` link). A `trueform://pair` link opened
+by another app still lands on the pairing confirmation.
 
 ### 6.1 Data (`sync.db`, a database of its own)
 
@@ -204,7 +206,7 @@ Send to PC uses Cloudform's chunked upload: 8 MiB chunks, resumable, the PC chec
 | Screen | What |
 |---|---|
 | Library top bar | A pill beside the update pill, only when there is something to see: "3 to review" (filled), "Sync paused" (outlined, warning colour). While copying, a line under the tabs like the scan line: "Syncing with HOME-PC · 34 of 120". In sync: nothing. |
-| Pair with your PC | Settings → Sync. Two lines on what sync does, the steps on the PC, "Paste a pairing link" for when the camera can't be used. Then: the PC's name to confirm, All files access, Folders to sync with what is already on the phone ticked, a phone folder for each chosen library. |
+| Pair with your PC | Settings → Sync. Two lines on what sync does, the steps on the PC, "Scan the code" (the camera inside the screen; it pairs as soon as it reads the code), "Paste a pairing link" for when the camera can't be used. Then: the PC's name to confirm, All files access, Folders to sync with what is already on the phone ticked, a phone folder for each chosen library. |
 | Folders to sync | "Everything on <PC>" on top, then each music library (its PC folder, size and phone folder) with its folder tree: the music folder picker's tri-state boxes and rules, a size on every row, a bar of chosen size against the phone's free space. Save asks when files would leave the phone. |
 | Sync | One status card (in sync, syncing, waiting and why, problem and the fix; per library where it differs), Sync now, the decisions waiting, counts (in sync, waiting, only on this phone, on the PC only), links to the settings. |
 | Review changes | Grouped by kind (added, deleted, changed here), then by folder; the choices of section 2 per group; "All" per section. |

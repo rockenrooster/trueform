@@ -8,6 +8,8 @@ lifecycle = "2.11.1"
 coroutines = "1.11.0"
 appcompat = "1.7.1"
 palette = "1.0.0"
+camerax = "1.6.2"
+zxing = "3.5.3"
 junit = "4.13.2"
 orgJson = "20240303"
 androidxTestRunner = "1.7.0"
@@ -32,7 +34,11 @@ palette = { group = "androidx.palette", name = "palette", version.ref = "palette
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 media3-cast = { group = "androidx.media3", name = "media3-cast", version.ref = "media3" }
-junit = { group = "junit", name = "junit", version.ref = "junit" }
+camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
+camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
+camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+junit ={ group = "junit", name = "junit", version.ref = "junit" }
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 androidx-test-core = { group = "androidx.test", name = "core", version.ref = "androidxTestCore" }
