@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trueform sync screens</title>
+<style>
+  /* Same tokens and base styles as docs/design/mockup.html (dark theme). */
+  :root {
+    --bg: #0B0C0F;
+    --surface1: #13151A;
+    --surface2: #1B1E25;
+    --surface3: #252933;
+    --outline: #2E333D;
+    --outline-strong: #454B57;
+    --text: #F3F4F6;
+    --text-secondary: #A8AEBB;
+    --text-tertiary: #737A88;
+    --accent: #FFB547;
+    --on-accent: #1C1200;
+    --accent-dim: #3A2A0C;
+    --wave-low: #FF5E4D;
+    --wave-mid: #FFC24B;
+    --wave-high: #7CE4FF;
+    --positive: #5BD68A;
+    --danger: #FF6B6B;
+    --limit: #FF8A3D;
+    --r-pill: 6px; --r-thumb: 10px; --r-card: 14px; --r-art: 22px; --r-sheet: 28px;
+    --font: Inter, "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: #050506; }
+  body { margin: 0; padding: 32px 24px 64px; background: #050506; color: var(--text); font-family: var(--font); }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  .lede { color: var(--text-secondary); font-size: 14px; line-height: 20px; margin: 0 0 28px; max-width: 760px; }
+  .stage { display: flex; flex-wrap: wrap; gap: 28px 32px; align-items: flex-start; }
+  figure { margin: 0; }
+  figcaption { color: var(--text-secondary); font-size: 13px; line-height: 18px; margin-top: 12px; max-width: 360px; }
+  figcaption b { color: var(--text); font-weight: 600; }
+
+  .phone {
+    width: 360px; height: 780px; background: var(--bg); border-radius: 36px; overflow: hidden; position: relative;
+    box-shadow: 0 0 0 1px #2a2d35, 0 0 0 9px #101116, 0 0 0 10px #2a2d35, 0 30px 60px rgba(0,0,0,.6);
+    display: flex; flex-direction: column;
+  }
+  .status { height: 28px; flex: none; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 22px; font-size: 12px; font-weight: 600; color: var(--text); font-feature-settings: "tnum"; }
+  .status .batt { width: 22px; height: 10px; border: 1.5px solid var(--text-secondary); border-radius: 3px; position: relative; }
+  .status .batt::after { content: ""; position: absolute; inset: 1px; right: 5px; background: var(--text-secondary); border-radius: 1px; }
+  .gesture { height: 20px; flex: none; display: flex; align-items: center; justify-content: center; }
+  .gesture i { width: 108px; height: 4px; border-radius: 2px; background: var(--text-tertiary); opacity: .7; }
+
+  svg.ic { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  svg.ic.solid { fill: currentColor; stroke: none; }
+  .iconbtn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: var(--text); position: relative; flex: none; }
+  .iconbtn.pressed::before, .row.pressed::before, .pillbtn.pressed::before, .prow.pressed::before, .link.pressed::before,
+  .spill.pressed::before, .decide.pressed::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--text); opacity: .16; }
+  .pillbtn.focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .topbar { height: 52px; flex: none; display: flex; align-items: center; padding: 0 4px 0 16px; gap: 2px; }
+  .topbar .title { font-size: 20px; line-height: 26px; font-weight: 600; margin-right: 10px; }
+  .topbar .spacer { flex: 1; }
+  .tabs { height: 40px; flex: none; display: flex; align-items: stretch; gap: 20px; padding: 0 16px; border-bottom: 1px solid var(--outline); font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+  .tabs span { display: flex; align-items: center; position: relative; }
+  .tabs span.on { color: var(--text); }
+  .tabs span.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); }
+  .folderhead { height: 56px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px; }
+  .pillbtn { height: 36px; padding: 0 14px 0 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; position: relative; white-space: nowrap; flex: none; }
+  .pillbtn.noi { padding: 0 16px; }
+  .pillbtn.primary { background: var(--accent); color: var(--on-accent); }
+  .pillbtn.ghost { border: 1px solid var(--outline-strong); color: var(--text); }
+  .pillbtn.tonal { background: var(--accent-dim); color: var(--accent); }
+  .pillbtn.danger { border: 1px solid rgba(255,107,107,.6); color: var(--danger); }
+  .pillbtn.small { height: 32px; font-size: 12px; padding: 0 12px 0 9px; }
+  .pillbtn.small.noi { padding: 0 13px; }
+  .pillbtn svg.ic { width: 20px; height: 20px; }
+  .pillbtn.small svg.ic { width: 17px; height: 17px; }
+  .folderhead .meta { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--text-secondary); font-feature-settings: "tnum"; }
+  .list { flex: 1; overflow: hidden; }
+  .row { height: 60px; display: flex; align-items: center; gap: 12px; padding: 0 16px; position: relative; }
+  .thumb { width: 44px; height: 44px; border-radius: var(--r-thumb); flex: none; position: relative; overflow: hidden; display: grid; place-items: center; color: var(--text-secondary); background: var(--surface2); }
+  .row .txt { flex: 1; min-width: 0; }
+  .row .t1 { font-size: 16px; line-height: 22px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .t2 { font-size: 13px; line-height: 18px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-feature-settings: "tnum"; }
+  .row .trail { font-size: 12px; font-weight: 500; color: var(--text-secondary); font-feature-settings: "tnum"; display: flex; align-items: center; gap: 8px; }
+  .row.playing .t1 { color: var(--accent); }
+  .row.playing { background: linear-gradient(90deg, rgba(255,181,71,.10), rgba(255,181,71,0) 70%); }
+  .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+  .bars i { width: 3px; border-radius: 1.5px; background: var(--accent); transform-origin: bottom; }
+  .bars i:nth-child(1) { height: 60%; } .bars i:nth-child(2) { height: 100%; } .bars i:nth-child(3) { height: 40%; }
+  .mini { height: 64px; flex: none; background: var(--surface1); border-top: 1px solid var(--outline); display: flex; align-items: center; gap: 12px; padding: 0 6px 0 10px; position: relative; overflow: hidden; }
+  .mini .t1 { font-size: 15px; line-height: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini .t2 { font-size: 12px; line-height: 16px; color: var(--text-secondary); }
+  .mini .prog-line { position: absolute; left: 0; top: 0; height: 2px; width: 41%; background: var(--accent); }
+  .art-a { background:
+      radial-gradient(120% 90% at 18% 12%, #ffb36b 0%, rgba(255,179,107,0) 55%),
+      radial-gradient(90% 80% at 88% 28%, #ff5e7a 0%, rgba(255,94,122,0) 60%),
+      radial-gradient(110% 100% at 60% 105%, #4a36b8 0%, rgba(74,54,184,0) 65%),
+      linear-gradient(160deg, #1b1035, #0d1a3a); }
+  .art-b { background: radial-gradient(110% 110% at 80% 10%, #7ce4ff 0%, rgba(124,228,255,0) 55%), linear-gradient(200deg, #0e3b52, #0a1422); }
+  .art-c { background: radial-gradient(100% 100% at 20% 90%, #ffc24b 0%, rgba(255,194,75,0) 60%), linear-gradient(140deg, #5a1d1d, #1a0d12); }
+  .art-d { background: radial-gradient(100% 100% at 70% 20%, #9cf0b8 0%, rgba(156,240,184,0) 55%), linear-gradient(170deg, #173a2a, #0a1512); }
+
+  /* ---------- Sync: library pill and copy line ---------- */
+  .spill { height: 26px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px 0 8px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; white-space: nowrap; position: relative; flex: none; font-feature-settings: "tnum"; }
+  .spill svg.ic { width: 15px; height: 15px; stroke-width: 2.3; }
+  .spill.review { background: var(--accent); color: var(--on-accent); }
+  .spill.paused { color: var(--limit); border: 1px solid var(--limit); }
+  .syncline { flex: none; }
+  .syncline .track { height: 2px; background: var(--surface3); position: relative; }
+  .syncline .track i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); }
+  .syncline .cap { font-size: 12px; line-height: 16px; color: var(--text-secondary); padding: 5px 16px; font-feature-settings: "tnum"; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---------- Sync: pages ---------- */
+  .top2 { height: 56px; flex: none; display: flex; align-items: center; padding: 0 4px; gap: 2px; }
+  .top2 .title { flex: 1; min-width: 0; font-size: 20px; line-height: 24px; font-weight: 600; margin-left: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top2 .title small { display: block; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-secondary); }
+  .scroll { flex: 1; overflow: hidden; padding: 4px 16px 0; display: flex; flex-direction: column; gap: 12px; }
+  .card { background: var(--surface1); border: 1px solid var(--outline); border-radius: var(--r-card); overflow: hidden; flex: none; }
+  .hero { border-radius: var(--r-card); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; flex: none; border: 1px solid var(--outline); background: var(--surface1); }
+  .hero.good { background: rgba(91,214,138,.09); border-color: rgba(91,214,138,.30); }
+  .hero.busy { background: rgba(255,181,71,.09); border-color: rgba(255,181,71,.30); }
+  .hero.bad { background: rgba(255,107,107,.09); border-color: rgba(255,107,107,.32); }
+  .hero .h { display: flex; align-items: center; gap: 10px; font-size: 18px; line-height: 24px; font-weight: 600; }
+  .hero .h svg.ic { width: 26px; height: 26px; }
+  .hero.good .h svg.ic { color: var(--positive); }
+  .hero.busy .h svg.ic { color: var(--accent); }
+  .hero.wait .h svg.ic { color: var(--text-secondary); }
+  .hero.bad .h svg.ic { color: var(--danger); }
+  .hero .d { font-size: 13px; line-height: 18px; color: var(--text-secondary); font-feature-settings: "tnum"; }
+  .hero .btnrow { margin-top: 4px; }
+  .prog { height: 4px; border-radius: 2px; background: var(--surface3); overflow: hidden; }
+  .prog i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+  .btnrow { display: flex; gap: 8px; flex: none; }
+  .decide { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-radius: var(--r-card); background: var(--accent-dim); flex: none; position: relative; }
+  .decide .badge { min-width: 28px; height: 28px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 13px; display: grid; place-items: center; flex: none; }
+  .decide .txt { flex: 1; min-width: 0; font-size: 14px; line-height: 19px; font-weight: 600; }
+  .decide .txt span { display: block; font-size: 12px; line-height: 16px; color: var(--text-secondary); font-weight: 400; margin-top: 2px; }
+  .stat { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 0 14px; height: 40px; font-size: 13px; color: var(--text-secondary); border-top: 1px solid var(--outline); }
+  .stat:first-child { border-top: 0; }
+  .stat b { color: var(--text); font-weight: 600; font-feature-settings: "tnum"; white-space: nowrap; }
+  .link { display: flex; align-items: center; gap: 12px; padding: 0 8px 0 14px; height: 54px; border-top: 1px solid var(--outline); position: relative; }
+  .link:first-child { border-top: 0; }
+  .link > svg.ic { color: var(--text-secondary); width: 22px; height: 22px; }
+  .link .txt { flex: 1; min-width: 0; }
+  .link .t1 { font-size: 14px; line-height: 19px; font-weight: 500; }
+  .link .t2 { font-size: 12px; line-height: 16px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .link .chev { color: var(--text-tertiary); width: 20px; height: 20px; }
+
+  /* ---------- Sync: pairing ---------- */
+  .pair { flex: 1; overflow: hidden; padding: 4px 24px 0; display: flex; flex-direction: column; gap: 16px; }
+  .tile { width: 72px; height: 72px; border-radius: 22px; background: linear-gradient(135deg, var(--wave-low), var(--wave-mid), var(--wave-high)); display: grid; place-items: center; color: var(--bg); flex: none; }
+  .tile svg.ic { width: 38px; height: 38px; stroke-width: 2.1; }
+  .pair h2 { font-size: 26px; line-height: 32px; margin: 4px 0 -6px; font-weight: 600; }
+  .pair p { font-size: 15px; line-height: 22px; color: var(--text-secondary); margin: 0; }
+  .promise { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; line-height: 20px; }
+  .promise svg.ic { color: var(--accent); width: 22px; height: 22px; margin-top: -1px; }
+  .promises { display: flex; flex-direction: column; gap: 10px; }
+  .steps { background: var(--surface1); border: 1px solid var(--outline); border-radius: var(--r-card); padding: 14px; display: flex; flex-direction: column; gap: 12px; counter-reset: s; }
+  .step { display: flex; gap: 12px; font-size: 14px; line-height: 20px; }
+  .step::before { counter-increment: s; content: counter(s); width: 22px; height: 22px; border-radius: 50%; background: var(--surface3); font-size: 12px; font-weight: 700; display: grid; place-items: center; flex: none; }
+  .step .path { color: var(--accent); font-weight: 600; }
+  .small-note { font-size: 12px; line-height: 17px; color: var(--text-tertiary); }
+
+  /* ---------- Sync: folders to sync ---------- */
+  .hint { flex: none; font-size: 13px; line-height: 18px; color: var(--text-secondary); padding: 0 16px 8px; }
+  .plist { flex: 1; overflow: hidden; }
+  .prow { height: 50px; display: flex; align-items: center; gap: 10px; padding: 0 2px 0 12px; position: relative; }
+  .prow.d1 { padding-left: 34px; }
+  .prow.lib { height: 60px; }
+  .prow .nm small { display: block; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prow.all { height: 52px; border-bottom: 1px solid var(--outline); margin-bottom: 4px; }
+  .prow.all .nm { font-weight: 600; }
+  .cb { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--outline-strong); display: grid; place-items: center; flex: none; color: var(--on-accent); }
+  .cb.on, .cb.part { background: var(--accent); border-color: var(--accent); }
+  .cb.part::after { content: ""; width: 10px; height: 2px; background: var(--on-accent); }
+  .cb svg.ic { width: 16px; height: 16px; stroke-width: 2.8; }
+  .prow > svg.ic.fi { width: 20px; height: 20px; color: var(--text-secondary); }
+  .prow .nm { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prow .sz { font-size: 12px; font-weight: 500; color: var(--text-secondary); font-feature-settings: "tnum"; white-space: nowrap; }
+  .prow.off .nm { color: var(--text-secondary); }
+  .prow .iconbtn svg.ic { width: 20px; height: 20px; color: var(--text-secondary); }
+  .capbox { flex: none; border-top: 1px solid var(--outline); background: var(--surface1); padding: 12px 16px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .caprow { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--text-secondary); font-feature-settings: "tnum"; }
+  .caprow b { color: var(--text); font-size: 15px; font-weight: 600; }
+  .capbar { height: 8px; border-radius: 4px; background: var(--surface3); display: flex; overflow: hidden; }
+  .capbar i { display: block; height: 100%; }
+  .capbar i.have { background: rgba(255,181,71,.5); }
+  .capbar i.get { background: var(--accent); }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); font-feature-settings: "tnum"; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .legend i.have { background: rgba(255,181,71,.5); } .legend i.get { background: var(--accent); } .legend i.free { background: var(--surface3); }
+  .capbox .btnrow { justify-content: flex-end; margin-top: 2px; }
+
+  /* ---------- Sync: review ---------- */
+  .note { font-size: 13px; line-height: 18px; color: var(--text-secondary); flex: none; }
+  .sech { flex: none; display: flex; align-items: center; justify-content: space-between; height: 22px; margin-top: 2px;
+    font-size: 11px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; color: var(--text-secondary); }
+  .sech .all { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--accent); font-weight: 600; }
+  .grp { background: var(--surface1); border: 1px solid var(--outline); border-radius: var(--r-card); overflow: hidden; flex: none; }
+  .grp .row { height: 64px; padding: 0 6px 0 12px; }
+  .grp .row .t1 { font-size: 15px; }
+  .grp .row .t2 { font-size: 12px; }
+  .grp .row .trail svg.ic { width: 20px; height: 20px; color: var(--text-tertiary); }
+  .grp .acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px; }
+
+  /* ---------- Sync: delete sheet ---------- */
+  .scrim { position: absolute; inset: 0; background: rgba(11,12,15,.66); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface1); border-radius: var(--r-sheet) var(--r-sheet) 0 0; padding: 6px 0 0; }
+  .sheet .handle { width: 36px; height: 4px; border-radius: 2px; background: var(--outline-strong); margin: 6px auto 8px; }
+  .sheet .row { height: 68px; padding: 0 20px; }
+  .opts { display: flex; flex-direction: column; gap: 10px; padding: 4px 16px 0; }
+  .opt { border: 1px solid var(--outline); border-radius: var(--r-card); padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; position: relative; }
+  .opt.sel { border-color: rgba(255,107,107,.65); background: rgba(255,107,107,.07); }
+  .opt .t1 { font-size: 15px; line-height: 20px; font-weight: 600; }
+  .opt.sel .t1 { color: var(--danger); }
+  .opt .t2 { font-size: 13px; line-height: 18px; color: var(--text-secondary); margin-top: 2px; }
+  .opt > svg.ic { width: 22px; height: 22px; color: var(--text-secondary); margin-top: 1px; }
+  .opt.sel > svg.ic { color: var(--danger); }
+  .radio { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--outline-strong); flex: none; margin-top: 1px; position: relative; }
+  .radio.on { border-color: var(--danger); }
+  .radio.on::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--danger); }
+  .sheet .btnrow { justify-content: flex-end; padding: 16px 16px 0; }
+  .armbtn { overflow: hidden; background: rgba(255,107,107,.14); color: var(--danger); border: 1px solid rgba(255,107,107,.55); }
+  .armbtn i { position: absolute; left: 0; top: 0; bottom: 0; width: 62%; background: rgba(255,107,107,.32); }
+  .armbtn span { position: relative; }
+  .armbtn.ready { background: var(--danger); color: #2A0606; border-color: var(--danger); }
+
+  /* ---------- states strip ---------- */
+  .strip { margin-top: 44px; }
+  .strip h2 { font-size: 14px; font-weight: 600; margin: 0 0 12px; color: var(--text-secondary); }
+  .pills { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 28px; }
+  .pills .lbl { font-size: 11px; color: var(--text-secondary); margin-left: 4px; }
+  .heroes { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 328px)); gap: 14px; align-items: start; }
+</style>
+</head>
+<body>
+
+<h1>Trueform — music sync screens (proposal)</h1>
+<p class="lede">Screens for <code>docs/plan/12-sync.md</code>, at 360 × 780 dp in the dark theme, with the tokens and
+components of <code>docs/design/mockup.html</code>. The PC keeps the master copy in one or more music libraries;
+Cloudform on the PC serves them (Settings › Music sync). Each phone syncs all of them or chosen ones, music files and
+artwork only. Changes on the PC reach the phone by themselves; changes on the phone wait for a decision. Artists and
+albums are made up. One pressed state (16% overlay) is shown per screen.</p>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+    <symbol id="i-cast" viewBox="0 0 24 24"><path d="M3 18.5a2.5 2.5 0 0 1 2.5 2.5M3 14.5A6.5 6.5 0 0 1 9.5 21M3 10.5V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5.5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="18.5" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.4" height="15" rx="1.3"/><rect x="13.6" y="4.5" width="4.4" height="15" rx="1.3"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 5.6v12.8a.8.8 0 0 0 1.2.7L16 13V6z"/><path d="M5 5.6a.8.8 0 0 1 1.2-.7L16 11v2z"/><rect x="17" y="5" width="2.6" height="14" rx="1.2"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3.5 7H7l9.5 10H20M3.5 17H7l3-3.2M14 10.2L16.5 7H20M17.5 4.5L20 7l-2.5 2.5M17.5 14.5L20 17l-2.5 2.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2H9l2 2h7.5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.2-5.1M5 4.5v3.5h3.5"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.2v2.2M12 18.6v2.2M3.2 12h2.2M18.6 12h2.2M5.8 5.8l1.5 1.5M16.7 16.7l1.5 1.5M5.8 18.2l1.5-1.5M16.7 7.3l1.5-1.5"/><circle cx="12" cy="12" r="6.4"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 0 1-13.2 4.9M4.5 12a7.5 7.5 0 0 1 13.2-4.9"/><path d="M17.9 3.4v3.8h-3.8M6.1 20.6v-3.8h3.8"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.8" width="10" height="18.4" rx="2.2"/><path d="M10.5 18h3"/></symbol>
+    <symbol id="i-pc" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2a1.5 1.5 0 0 0 1.5 1.3h6.2a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.8 12.4a9.3 9.3 0 0 1 12.4 0M9.1 15.8a4.6 4.6 0 0 1 5.8 0"/><circle cx="12" cy="19" r="1.1" fill="currentColor"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4.5M7.5 9L12 4.5 16.5 9M4.5 15v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 4.3a2 2 0 0 1 3.4 0l7.4 13A2 2 0 0 1 19.4 20H4.6a2 2 0 0 1-1.7-2.7z"/><path d="M12 9.5v4.5M12 17v.1"/></symbol>
+    <symbol id="i-pause-c" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10 9v6M14 9v6"/></symbol>
+    <symbol id="i-offline" viewBox="0 0 24 24"><path d="M3 3l18 18M8.6 8.7a9.4 9.4 0 0 0-2.8 3.7M2.5 9a14 14 0 0 1 4-2.8M12.6 7.6a9.3 9.3 0 0 1 5.6 4.8M16.5 6.2A14 14 0 0 1 21.5 9M9.1 15.8a4.6 4.6 0 0 1 5.4-.3"/><circle cx="12" cy="19" r="1.1" fill="currentColor"/></symbol>
+    <symbol id="i-storage" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 14.5h16M8 17.3h3"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24"><path d="M9.5 4l-2 16M16.5 4l-2 16M5 9h15M4 15h15"/></symbol>
+  </defs>
+</svg>
+
+<div class="stage">
+
+  <!-- ============ 1. LIBRARY WITH SYNC ============ -->
+  <figure>
+    <div class="phone">
+      <div class="status"><span>9:41</span><span class="batt"></span></div>
+      <div class="topbar">
+        <span class="title">Music</span>
+        <span class="spill review pressed"><svg class="ic"><use href="#i-sync"/></svg>3 to review</span>
+        <span class="spacer"></span>
+        <span class="iconbtn"><svg class="ic"><use href="#i-search"/></svg></span>
+        <span class="iconbtn"><svg class="ic"><use href="#i-cast"/></svg></span>
+        <span class="iconbtn"><svg class="ic"><use href="#i-settings"/></svg></span>
+      </div>
+      <div class="tabs"><span class="on">Folders</span><span>Albums</span><span>Artists</span><span>Songs</span><span>Playlists</span></div>
+      <div class="syncline"><div class="track"><i style="width:34%"></i></div><div class="cap">Syncing with HOME-PC · 34 of 120 · 412 MB of 1.2 GB</div></div>
+      <div class="folderhead">
+        <span class="pillbtn primary"><svg class="ic solid"><use href="#i-play"/></svg>Play</span>
+        <span class="pillbtn ghost"><svg class="ic"><use href="#i-shuffle"/></svg>Shuffle</span>
+        <span class="meta">9,812 songs · 651 h</span>
+      </div>
+      <div class="list">
+        <div class="row"><div class="thumb art-b"></div><div class="txt"><div class="t1">Ambient</div><div class="t2">14 folders · 412 songs</div></div></div>
+        <div class="row"><div class="thumb art-d"></div><div class="txt"><div class="t1">Cinder Choir</div><div class="t2">1 folder · 11 songs</div></div></div>
+        <div class="row"><div class="thumb art-a"></div><div class="txt"><div class="t1">Electronic</div><div class="t2">22 folders · 1,830 songs</div></div></div>
+        <div class="row"><div class="thumb"><svg class="ic"><use href="#i-folder"/></svg></div><div class="txt"><div class="t1">Echo Park Radio</div><div class="t2">6 folders · 62 songs</div></div></div>
+        <div class="row"><div class="thumb art-c"></div><div class="txt"><div class="t1">Jazz</div><div class="t2">31 folders · 2,204 songs</div></div></div>
+        <div class="row"><div class="thumb art-b"></div><div class="txt"><div class="t1">Rock</div><div class="t2">48 folders · 4,910 songs</div></div></div>
+        <div class="row"><div class="thumb art-d"></div><div class="txt"><div class="t1">Velvet Motor</div><div class="t2">5 folders · 393 songs</div></div></div>
+      </div>
+      <div class="mini">
+        <span class="prog-line"></span>
+        <div class="thumb art-a"></div>
+        <div class="txt" style="flex:1;min-width:0"><div class="t1">Glass Harbor</div><div class="t2">Northern Static</div></div>
+        <span class="iconbtn"><svg class="ic solid"><use href="#i-pause"/></svg></span>
+        <span class="iconbtn"><svg class="ic solid"><use href="#i-next"/></svg></span>
+      </div>
+      <div class="gesture" style="background:var(--surface1)"><i></i></div>
+    </div>
+    <figcaption><b>Library.</b> Nothing new in the top bar while the phone is in step with the PC. A pill appears
+      only when something waits for you: "3 to review" (shown pressed) or "Sync paused". While files copy, a line under
+      the tabs works like the scan line. New folders show up while the sync runs (the scanner runs every 200 files).</figcaption>
+  </figure>
+
+  <!-- ============ 2. PAIR ============ -->
+  <figure>
+    <div class="phone">
+      <div class="status"><span>9:41</span><span class="batt"></span></div>
+      <div class="top2"><span class="iconbtn"><svg class="ic"><use href="#i-back"/></svg></span><span class="title">Sync</span></div>
+      <div class="pair">
+        <div class="tile"><svg class="ic"><use href="#i-sync"/></svg></div>
+        <h2>Sync with your PC</h2>
+        <p>Your PC keeps the master copy of your music. Trueform copies the folders you choose and keeps them up to date.</p>
+        <div class="promises">
+          <div class="promise"><svg class="ic"><use href="#i-pc"/></svg><span>Changes on your PC reach this phone by themselves.</span></div>
+          <div class="promise"><svg class="ic"><use href="#i-phone"/></svg><span>Changes on this phone wait for your OK before they touch the PC.</span></div>
+          <div class="promise"><svg class="ic"><use href="#i-trash"/></svg><span>Nothing on the PC is deleted without asking, and deleted files wait in Cloudform's Trash for 30 days.</span></div>
+        </div>
+        <div class="steps">
+          <div class="step"><span>On your PC, open Cloudform and choose <span class="path">Devices › Pair a phone › Trueform</span>.</span></div>
+          <div class="step"><span>Point this phone's camera at the code and tap the link it shows.</span></div>
+        </div>
+        <div class="btnrow"><span class="pillbtn ghost pressed"><svg class="ic"><use href="#i-link"/></svg>Paste a pairing link</span></div>
+        <div class="small-note">Needs Cloudform on the PC, with Settings › Music sync turned on.</div>
+      </div>
+      <div class="gesture"><i></i></div>
+    </div>
+    <figcaption><b>Pair with your PC</b> (Settings → Sync). The phone's own camera reads the code, so Trueform needs no
+      scanner or camera permission. Next steps: confirm the PC's name, allow All files access, then Folders to sync
+      with what is already on the phone ticked, and a phone folder for each chosen library (a folder Syncthing used
+      comes first, with "Stop Syncthing for this folder first"). The first run keeps every file that matches the PC:
+      nothing downloads again.</figcaption>
+  </figure>
+
+  <!-- ============ 3. FOLDERS TO SYNC ============ -->
+  <figure>
+    <div class="phone">
+      <div class="status"><span>9:41</span><span class="batt"></span></div>
+      <div class="top2"><span class="iconbtn"><svg class="ic"><use href="#i-back"/></svg></span>
+        <span class="title">Folders to sync<small>HOME-PC · 2 music libraries · music and artwork</small></span></div>
+      <div class="hint">Ticked folders and everything in them come to this phone. Untick a subfolder to leave it out.</div>
+      <div class="plist">
+        <div class="prow all"><span class="cb part"></span><svg class="ic fi"><use href="#i-pc"/></svg><span class="nm">Everything on HOME-PC</span><span class="sz">1.84 TB</span><span style="width:8px"></span></div>
+        <div class="prow lib"><span class="cb part"></span><svg class="ic fi"><use href="#i-folder"/></svg><span class="nm">Music<small>D:\Music → Internal › Music</small></span><span class="sz">640 GB</span><span class="iconbtn"><svg class="ic"><use href="#i-down"/></svg></span></div>
+        <div class="prow d1"><span class="cb on"><svg class="ic"><use href="#i-check"/></svg></span><svg class="ic fi"><use href="#i-folder"/></svg><span class="nm">Ambient</span><span class="sz">3.1 GB</span><span class="iconbtn"><svg class="ic"><use href="#i-right"/></svg></span></div>
+        <div class="prow d1 off"><span class="cb"></span><svg class="ic fi"><use href="#i-folder"/></svg><span class="nm">Classical</span><span class="sz">112 GB</span><span class="iconbtn"><svg class="ic"><use href="#i-right"/></svg></span></div>
+        <div class="prow d1 pressed"><span class="cb part"></span><svg class="ic fi"><use href="#i-folder"/></svg><span class="nm">Electronic</span><span class="sz">38.4 GB</span><span class="iconbtn"><svg class="ic"><use href="#i-right"/></svg></span></div>
+        <div class="prow d1"><span class="cb on"><svg class="ic"><use href="#i-check"/></svg></span><svg class="ic fi"><use href="#i-folder"/></svg><span class="nm">Jazz</span><span class="sz">21.0 GB</span><span class="iconbtn"><svg class="ic"><use href="#i-right"/></svg></span></div>
+        <div class="prow d1"><span class="cb part"></span><svg class="ic fi"><use href="#i-folder"/></svg><span class="nm">Rock</span><span class="sz">44.6 GB</span><span class="iconbtn"><svg class="ic"><use href="#i-right"/></svg></span></div>
+        <div class="prow lib off"><span class="cb"></span><svg class="ic fi"><use href="#i-folder"/></svg><span class="nm">Hi-Res<small>E:\Hi-Res · not on this phone</small></span><span class="sz">1.2 TB</span><span class="iconbtn"><svg class="ic"><use href="#i-right"/></svg></span></div>
+      </div>
+      <div class="capbox">
+        <div class="caprow"><span><b>92.6 GB</b> · 10,640 songs chosen</span><span>140 GB free</span></div>
+        <div class="capbar"><i class="have" style="width:37.6%"></i><i class="get" style="width:3.7%"></i></div>
+        <div class="legend"><span><i class="have"></i>On the phone 84.2 GB</span><span><i class="get"></i>To copy 8.4 GB</span><span><i class="free"></i>Free after 131.6 GB</span></div>
+        <div class="btnrow"><span class="pillbtn primary noi">Save</span></div>
+      </div>
+      <div class="gesture" style="background:var(--surface1)"><i></i></div>
+    </div>
+    <figcaption><b>Folders to sync.</b> "Everything" on top (it takes in libraries added on the PC later), then each
+      music library the account sees, with its PC folder and the phone folder it lands in, then its folders: the music
+      folder picker's tri-state boxes and rules (the longest matching folder decides). Sizes count music and artwork
+      only. The bar weighs the choice against the phone's free space. Save asks first when files would leave the
+      phone ("Classical leaves this phone (112 GB). It stays on your PC."), and asks for a phone folder when a library
+      is ticked for the first time. A choice bigger than the free space can't be saved.</figcaption>
+  </figure>
+
+  <!-- ============ 4. SYNC ============ -->
+  <figure>
+    <div class="phone">
+      <div class="status"><span>9:41</span><span class="batt"></span></div>
+      <div class="top2"><span class="iconbtn"><svg class="ic"><use href="#i-back"/></svg></span><span class="title">Sync</span><span class="iconbtn"><svg class="ic"><use href="#i-more"/></svg></span></div>
+      <div class="scroll">
+        <div class="hero good">
+          <div class="h"><svg class="ic"><use href="#i-check"/></svg>Up to date with HOME-PC</div>
+          <div class="d">9,812 songs · 84.2 GB on this phone. Checked 4 min ago.</div>
+          <div class="btnrow"><span class="pillbtn primary"><svg class="ic"><use href="#i-sync"/></svg>Sync now</span><span class="pillbtn ghost"><svg class="ic"><use href="#i-folder"/></svg>Folders</span></div>
+        </div>
+        <div class="decide pressed"><span class="badge">3</span><div class="txt">Changes on this phone need your decision<span>Your PC changes only when you choose.</span></div><span class="pillbtn primary small noi">Review</span></div>
+        <div class="card">
+          <div class="stat">On this phone and in sync <b>9,812 · 84.2 GB</b></div>
+          <div class="stat">Waiting to copy <b>0</b></div>
+          <div class="stat">Only on this phone <b>11 · 386 MB</b></div>
+          <div class="stat">On your PC only <b>58,904 · 1.76 TB</b></div>
+        </div>
+        <div class="card">
+          <div class="link"><svg class="ic"><use href="#i-folder"/></svg><div class="txt"><div class="t1">Folders to sync</div><div class="t2">14 folders in 1 of 2 libraries · 84.2 GB</div></div><svg class="ic chev"><use href="#i-right"/></svg></div>
+          <div class="link"><svg class="ic"><use href="#i-phone"/></svg><div class="txt"><div class="t1">Phone folders</div><div class="t2">Music → Internal storage › Music</div></div><svg class="ic chev"><use href="#i-right"/></svg></div>
+          <div class="link"><svg class="ic"><use href="#i-wifi"/></svg><div class="txt"><div class="t1">When to sync</div><div class="t2">Wi-Fi only · every 2 hours · any battery level</div></div><svg class="ic chev"><use href="#i-right"/></svg></div>
+          <div class="link"><svg class="ic"><use href="#i-pc"/></svg><div class="txt"><div class="t1">PC</div><div class="t2">HOME-PC · paired 30 Nov · seen 4 min ago</div></div><svg class="ic chev"><use href="#i-right"/></svg></div>
+        </div>
+      </div>
+      <div class="gesture"><i></i></div>
+    </div>
+    <figcaption><b>Sync</b> (from the pill, or Settings → Sync). One status card says what sync is doing in plain
+      words, and what to do when it can't (all its states are below). Decisions sit apart from it: they are a to-do,
+      not a fault. The overflow menu holds Sync log and Unpair.</figcaption>
+  </figure>
+
+  <!-- ============ 5. REVIEW ============ -->
+  <figure>
+    <div class="phone">
+      <div class="status"><span>9:41</span><span class="batt"></span></div>
+      <div class="top2"><span class="iconbtn"><svg class="ic"><use href="#i-back"/></svg></span><span class="title">Review changes<small>3 changes on this phone</small></span></div>
+      <div class="scroll">
+        <div class="note">Your PC changes only when you choose. Until then, sync leaves these files as they are.</div>
+        <div class="sech">Added on this phone<span class="all">All: Send to PC</span></div>
+        <div class="grp">
+          <div class="row"><div class="thumb art-d"></div><div class="txt"><div class="t1">Night Drive</div><div class="t2">Cinder Choir · 11 songs · 386 MB · 28 Nov</div></div><div class="trail"><svg class="ic"><use href="#i-down"/></svg></div></div>
+          <div class="acts"><span class="pillbtn small tonal pressed"><svg class="ic"><use href="#i-upload"/></svg>Send to PC</span><span class="pillbtn small ghost noi">Keep on phone only</span></div>
+        </div>
+        <div class="sech">Deleted on this phone<span class="all">All: Put back</span></div>
+        <div class="grp">
+          <div class="row"><div class="thumb art-b"></div><div class="txt"><div class="t1">Paper Lanterns</div><div class="t2">Velvet Motor · 5 of 9 songs · 29 Nov</div></div><div class="trail"><svg class="ic"><use href="#i-down"/></svg></div></div>
+          <div class="acts"><span class="pillbtn small tonal"><svg class="ic"><use href="#i-reset"/></svg>Put back</span><span class="pillbtn small ghost noi">Keep off this phone</span><span class="pillbtn small danger"><svg class="ic"><use href="#i-trash"/></svg>Delete on PC too</span></div>
+        </div>
+        <div class="sech">Changed on this phone</div>
+        <div class="grp">
+          <div class="row"><div class="thumb art-c"></div><div class="txt"><div class="t1">04 Harbor Lights</div><div class="t2">Echo Park Radio · tags edited 27 Nov</div></div><div class="trail"><svg class="ic"><use href="#i-down"/></svg></div></div>
+          <div class="acts"><span class="pillbtn small tonal"><svg class="ic"><use href="#i-upload"/></svg>Send to PC</span><span class="pillbtn small ghost noi">Use the PC's copy</span></div>
+        </div>
+      </div>
+      <div class="gesture"><i></i></div>
+    </div>
+    <figcaption><b>Review changes.</b> Grouped by what happened, then by folder; a group opens to list its files. Safe
+      choices act at once. "Keep off this phone" leaves the PC copy alone and stops syncing those files. "Delete on PC
+      too" first lists what it affects and arms its red button after a second, then offers Undo; it shows only where
+      this phone's account may delete on the PC. Send to PC lands at the same path on the PC and never over a
+      different file.</figcaption>
+  </figure>
+
+  <!-- ============ 6. DELETE ============ -->
+  <figure>
+    <div class="phone">
+      <div class="status"><span>9:41</span><span class="batt"></span></div>
+      <div class="topbar">
+        <span class="title">Electronic</span>
+        <span class="spacer"></span>
+        <span class="iconbtn"><svg class="ic"><use href="#i-search"/></svg></span>
+        <span class="iconbtn"><svg class="ic"><use href="#i-cast"/></svg></span>
+        <span class="iconbtn"><svg class="ic"><use href="#i-settings"/></svg></span>
+      </div>
+      <div class="tabs"><span class="on">Folders</span><span>Albums</span><span>Artists</span><span>Songs</span><span>Playlists</span></div>
+      <div class="list">
+        <div class="row"><div class="thumb art-a"></div><div class="txt"><div class="t1">Analog Moths</div><div class="t2">3 folders · 41 songs</div></div></div>
+        <div class="row"><div class="thumb art-c"></div><div class="txt"><div class="t1">Tape Echo</div><div class="t2">12 songs · 52 min</div></div></div>
+        <div class="row"><div class="thumb art-b"></div><div class="txt"><div class="t1">Northern Static</div><div class="t2">2 folders · 26 songs</div></div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="handle"></div>
+        <div class="row"><div class="thumb art-c"></div><div class="txt"><div class="t1">Delete "Tape Echo"?</div><div class="t2">Analog Moths · 12 songs · 486 MB</div></div></div>
+        <div class="opts">
+          <div class="opt"><span class="radio"></span><div><div class="t1">Remove from this phone</div><div class="t2">Stays on your PC. It comes back only if you tick it again in Folders to sync.</div></div></div>
+          <div class="opt sel"><span class="radio on"></span><div><div class="t1">Delete from phone and PC</div><div class="t2">Your PC keeps it in Cloudform's Trash for 30 days, and you can undo it right after.</div></div></div>
+        </div>
+        <div class="btnrow"><span class="pillbtn ghost noi focus">Cancel</span><span class="pillbtn noi armbtn"><i></i><span>Delete 12 songs</span></span></div>
+        <div class="gesture" style="margin-top:14px"><i></i></div>
+      </div>
+    </div>
+    <figcaption><b>Delete</b> (song, folder or selection menu, for synced files). Two choices, said in full. Cancel has
+      the focus; the red button arms after a second while its bar fills, so a quick tap or Enter can't delete; Undo
+      follows in a snackbar. The second choice shows only where this phone's account may delete on the PC. Files only
+      on the phone get one choice: "Delete from this phone".</figcaption>
+  </figure>
+
+</div>
+
+<div class="strip">
+  <h2>Library pill</h2>
+  <div class="pills">
+    <span class="spill review"><svg class="ic"><use href="#i-sync"/></svg>3 to review</span>
+    <span class="spill paused"><svg class="ic"><use href="#i-pause-c"/></svg>Sync paused</span>
+    <span class="lbl">In sync, or copying (the line under the tabs shows that): no pill.</span>
+  </div>
+
+  <h2>Status card</h2>
+  <div class="heroes">
+    <div class="hero good"><div class="h"><svg class="ic"><use href="#i-check"/></svg>Up to date with HOME-PC</div><div class="d">9,812 songs · 84.2 GB on this phone. Checked 4 min ago.</div></div>
+    <div class="hero busy"><div class="h"><svg class="ic"><use href="#i-sync"/></svg>Syncing 34 of 120</div><div class="d">Northern Static › Glass Harbor › 03 Low Tide Engines.flac</div><div class="prog"><i style="width:34%"></i></div><div class="d">412 MB of 1.2 GB. It keeps going if you leave the app.</div></div>
+    <div class="hero wait"><div class="h"><svg class="ic"><use href="#i-wifi"/></svg>Waiting for Wi-Fi</div><div class="d">86 songs (790 MB) to copy. Mobile data is off for sync.</div></div>
+    <div class="hero wait"><div class="h"><svg class="ic"><use href="#i-hash"/></svg>Your PC is still indexing</div><div class="d">D:\Music is 43% read. Copying starts as soon as it's done.</div><div class="prog"><i style="width:43%;background:var(--text-secondary)"></i></div></div>
+    <div class="hero busy"><div class="h"><svg class="ic"><use href="#i-alert"/></svg>Your PC removed 1,240 files</div><div class="d">Including Rock › Velvet Motor and 38 more folders. Remove them from this phone too?</div><div class="btnrow"><span class="pillbtn primary noi">Remove from phone</span><span class="pillbtn ghost noi">Not now</span></div></div>
+    <div class="hero bad"><div class="h"><svg class="ic"><use href="#i-pause-c"/></svg>Hi-Res is offline on HOME-PC</div><div class="d">Its drive (E:) isn't connected. Music keeps syncing; Hi-Res waits until the drive is back.</div></div>
+    <div class="hero bad"><div class="h"><svg class="ic"><use href="#i-pc"/></svg>Music sync is off on HOME-PC</div><div class="d">Turn it on in Cloudform: Settings › Music sync. Your music stays on this phone meanwhile.</div></div>
+    <div class="hero bad"><div class="h"><svg class="ic"><use href="#i-offline"/></svg>Can't reach HOME-PC</div><div class="d">Last synced yesterday at 21:14. Trueform tries again by itself.</div></div>
+    <div class="hero bad"><div class="h"><svg class="ic"><use href="#i-storage"/></svg>Phone storage nearly full</div><div class="d">3.1 GB more is needed. Free some space or choose fewer folders.</div><div class="btnrow"><span class="pillbtn ghost"><svg class="ic"><use href="#i-folder"/></svg>Folders to sync</span></div></div>
+  </div>
+</div>
+
+</body>
+</html>
