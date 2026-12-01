@@ -97,6 +97,8 @@ sealed interface SheetKind {
     data object Timer : SheetKind
     data object Output : SheetKind
     data object Update : SheetKind
+    /** Delete files or folders of the phone; synced ones may go from the PC too (docs/plan/12-sync.md section 2). */
+    data class Delete(val paths: List<String>, val title: String, val sub: String) : SheetKind
     /** Text, scrollable when long, with an optional action button. */
     data class Message(val title: String, val body: String, val button: String? = null, val onButton: (() -> Unit)? = null) : SheetKind
 }
@@ -127,6 +129,7 @@ fun SheetHost(kind: SheetKind, ui: PlayerUi, actions: UiActions) {
                 SheetKind.Timer -> TimerSheet(actions)
                 SheetKind.Output -> OutputSheet(actions)
                 SheetKind.Update -> UpdateSheet(actions)
+                is SheetKind.Delete -> dev.trueform.player.ui.sync.DeleteSheet(kind.paths, kind.title, kind.sub, actions)
                 is SheetKind.Message -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     T(kind.title, Tf.type.title)
                     Box(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
@@ -195,6 +198,9 @@ private fun TrackActionsSheet(k: SheetKind.TrackActions, actions: UiActions) {
     }
     ActionRow(TfIcons.Folder, "Go to folder") { actions.closeSheet(); actions.goToFolderOf(t) }
     ActionRow(TfIcons.Info, "Track info") { actions.sheet(SheetKind.Info(t)) }
+    ActionRow(TfIcons.Delete, "Delete…", Tf.colors.danger) {
+        actions.sheet(SheetKind.Delete(listOf(t.path), t.displayTitle, listOf(t.displayArtist, t.album).filter { it.isNotBlank() }.joinToString(" · ")))
+    }
 }
 
 @UnstableApi
@@ -215,6 +221,9 @@ private fun FolderActionsSheet(f: Folder, actions: UiActions) {
     ActionRow(TfIcons.PlaylistAdd, "Add to queue") { withIds { g.queue.append(it) } }
     ActionRow(TfIcons.Add, "Add to playlist") {
         scope.launch { val ids = withContext(Dispatchers.IO) { g.library.tracksUnder(f.id, true) }; actions.sheet(SheetKind.AddToPlaylist(ids)) }
+    }
+    ActionRow(TfIcons.Delete, "Delete…", Tf.colors.danger) {
+        actions.sheet(SheetKind.Delete(listOf(f.path), f.name, "${f.tracksTotal} songs · ${formatTotal(f.durationTotalMs)}"))
     }
     ActionRow(TfIcons.Close, "Exclude from library", Tf.colors.danger) {
         scope.launch(Dispatchers.IO) {

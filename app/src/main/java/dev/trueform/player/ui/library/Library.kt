@@ -128,6 +128,7 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
                 if (folderId != null) IconBtn(TfIcons.Back, "Up one folder") { actions.back() }
                 T(title, Tf.type.title, modifier = Modifier.weight(1f, fill = false).padding(start = if (folderId != null) 4.dp else 0.dp, end = 8.dp))
                 UpdatePill(actions)
+                dev.trueform.player.ui.sync.SyncPill(actions)
                 Spacer(Modifier.weight(1f))
                 IconBtn(TfIcons.Search, "Search") { actions.open(Dest.Search) }
                 CastButton(actions)
@@ -137,6 +138,7 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
                 Breadcrumbs(ancestry.map { it.name }) { i -> nav.replaceFolderPath(ancestry.take(i + 1).drop(if (folderId == null || roots.size == 1) 1 else 0).map { it.id }) }
             }
             Tabs(tabs.map { TAB_LABELS.getValue(it) }, tabs.indexOf(tab)) { actions.tab(it) }
+            dev.trueform.player.ui.sync.SyncLine()
             if (scan.phase != Scanner.Phase.IDLE) ScanLine(scan)
         }
         Box(Modifier.weight(1f).then(if (folderId != null && tab == "folders") Modifier.swipeUp(swipe, scope) { actions.back() } else Modifier)) {

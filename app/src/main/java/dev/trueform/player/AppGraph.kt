@@ -70,6 +70,14 @@ class AppGraph(val app: Application) {
     }
     val sleepTimer by lazy { SleepTimer(main, { corePlayer }) { settings[S.sleepFade] } }
 
+    /** Music sync with Cloudform on the PC (docs/plan/12-sync.md). */
+    val sync by lazy {
+        val conf = dev.trueform.player.sync.SyncConf(app)
+        dev.trueform.player.sync.SyncEngine(app, dev.trueform.player.sync.SyncDb(app), conf,
+            dev.trueform.player.sync.SyncApi(conf, "Trueform/${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER})"),
+            library, scanner, settings, io)
+    }
+
     private val players by lazy { PlayerFactory.create(app, settings, streams, localDsp) }
     val exoPlayer: ExoPlayer get() = players.first
     val sink: DspAudioSink get() = players.second

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Music sync (docs/plan/12-sync.md 6.5): Cloudform's home address is plain HTTP until HTTPS through a reverse proxy
+     is set up, and some homes use their own certificate authority; the same rules as Cloudform's own app. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

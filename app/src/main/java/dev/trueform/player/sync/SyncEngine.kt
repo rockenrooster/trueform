@@ -1,0 +1,728 @@
+package dev.trueform.player.sync
+
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.os.StatFs
+import android.util.Log
+import dev.trueform.player.library.LibraryRepo
+import dev.trueform.player.library.Scanner
+import dev.trueform.player.library.StorageRoots
+import dev.trueform.player.settings.S
+import dev.trueform.player.settings.Settings
+import dev.trueform.player.sync.SyncPlanner.Disk
+import dev.trueform.player.sync.SyncPlanner.Kind
+import dev.trueform.player.sync.SyncPlanner.Local
+import dev.trueform.player.sync.SyncPlanner.Remote
+import dev.trueform.player.sync.SyncPlanner.Step
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+
+/**
+ * Music sync with Cloudform on the PC (docs/plan/12-sync.md): the PC to phone direction by itself, every change made on
+ * the phone as a [Decision] its owner settles. One thing at a time ([mutex]): a run, a decision, a delete.
+ */
+class SyncEngine(
+    private val context: Context,
+    private val db: SyncDb,
+    val conf: SyncConf,
+    private val api: SyncApi,
+    private val library: LibraryRepo,
+    private val scanner: Scanner,
+    private val settings: Settings,
+    private val scope: CoroutineScope,
+) {
+    enum class Problem { UNREACHABLE, OFF, STORAGE, NO_ACCESS, FOLDER_MISSING, OTHER }
+
+    data class Decision(val library: Long, val libraryName: String, val kind: Kind, val path: String, val size: Long,
+                        val local: Local?, val remote: Remote?, val disk: Disk?)
+
+    data class Progress(val done: Int, val total: Int, val bytesDone: Long, val bytesTotal: Long, val current: String)
+
+    data class State(
+        val paired: Boolean = false,
+        val serverName: String = "",
+        val running: Boolean = false,
+        /** What the run does now, in a few words ("Checking for changes", "Copying", "Sending to the PC"). */
+        val doing: String = "",
+        val progress: Progress? = null,
+        val lastSync: Long = 0,
+        val problem: Problem? = null,
+        val problemText: String = "",
+        val synced: Int = 0, val syncedBytes: Long = 0,
+        val waiting: Int = 0, val waitingBytes: Long = 0,
+        val phoneOnly: Int = 0, val phoneOnlyBytes: Long = 0,
+        val pcOnly: Long = 0, val pcOnlyBytes: Long = 0,
+        val decisions: List<Decision> = emptyList(),
+        /** More removals than the setting allows wait for one question: how many, and some of their folders. */
+        val askRemove: Pair<Int, List<String>>? = null,
+        /** Music libraries the PC reports offline. */
+        val offline: List<String> = emptyList(),
+        /** Files the PC is still reading for their checksum. */
+        val indexing: Long = 0,
+        val libraries: Int = 0,
+    )
+
+    /** A done thing that can be taken back for a few seconds (the snackbar's Undo). */
+    data class Undo(val message: String, val run: suspend () -> Unit)
+
+    private val mutex = Mutex()
+    private val _state = MutableStateFlow(State(paired = conf.paired, serverName = conf.serverName, lastSync = conf.lastSync))
+    val state: StateFlow<State> = _state
+    private val _undo = MutableSharedFlow<Undo>(extraBufferCapacity = 4)
+    val undoOffers: SharedFlow<Undo> = _undo
+    /** A `trueform://pair` link the phone's camera or browser opened, waiting for its owner to confirm. */
+    val pendingLink = MutableStateFlow<String?>(null)
+
+    @Volatile private var removalsApproved = false
+    private var pcTotals: Pair<Long, Long> = 0L to 0L
+    private val skipped = HashSet<String>()   // names Android can't hold, logged once per process
+
+    private fun log(text: String) {
+        Log.i(TAG, text)
+        runCatching { db.log(text) }
+    }
+
+    // --- pairing -------------------------------------------------------------------------------------------------------
+
+    /** The server and code of a `trueform://pair?server=…&code=…` link, or null. */
+    fun parseLink(link: String): Pair<String, String>? {
+        val u = runCatching { Uri.parse(link.trim()) }.getOrNull() ?: return null
+        if (u.scheme != "trueform" || u.host != "pair") return null
+        val server = u.getQueryParameter("server")?.takeIf { it.startsWith("http") } ?: return null
+        val code = u.getQueryParameter("code")?.takeIf { it.isNotBlank() } ?: return null
+        return server to code
+    }
+
+    suspend fun pair(link: String, deviceName: String, version: String, versionCode: Long) = withContext(Dispatchers.IO) {
+        val (server, code) = parseLink(link) ?: throw IOException("That isn't a Trueform pairing link. It starts with trueform://pair")
+        val p = api.pair(server, code, deviceName, version, versionCode)
+        mutex.withLock {
+            db.clearAll()
+            conf.token = p.token
+            conf.urls = listOf(server) + p.altUrls
+            conf.serverName = p.serverName
+            conf.pairedAt = System.currentTimeMillis()
+            conf.lastSync = 0
+            log("Paired with ${p.serverName}")
+        }
+        pendingLink.value = null
+        _state.value = State(paired = true, serverName = p.serverName)
+    }
+
+    /** Forgets the PC. The music on the phone stays; Cloudform can revoke the phone under Devices. */
+    suspend fun unpair() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            conf.forget()
+            db.clearAll()
+        }
+        _state.value = State()
+    }
+
+    // --- the PC's folders, for "Folders to sync" -----------------------------------------------------------------------
+
+    data class PcLibrary(val id: Long, val name: String, val online: Boolean, val folder: String?, val dirs: List<SyncApi.Folder>)
+
+    suspend fun pcLibraries(): List<PcLibrary> = withContext(Dispatchers.IO) {
+        val known = db.libraries().associateBy { it.id }
+        api.libraries().libraries.map { l -> PcLibrary(l.id, l.name, l.online, known[l.id]?.folder, api.folders(l.id)) }
+    }
+
+    fun rules(): Map<String, Boolean> = db.rules()
+    fun localFolders(): Map<Long, String> = db.libraries().associate { it.id to it.folder }
+
+    /** Files and bytes here that a choice would remove (copies under keys no longer chosen). */
+    fun wouldRemove(rules: Map<String, Boolean>): Pair<Int, Long> {
+        var n = 0
+        var b = 0L
+        for (lib in db.libraries()) for (l in db.local(lib.id).values) {
+            if (!l.phoneOnly && !SyncPlanner.chosen(SyncPlanner.key(lib.id, l.path), rules)) { n++; b += l.size }
+        }
+        return n to b
+    }
+
+    /** Saves "Folders to sync": the rules, and a phone folder for each library that has something chosen. */
+    suspend fun saveChoice(rules: Map<String, Boolean>, folders: Map<Long, Pair<String, String>>) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            for ((id, nf) in folders) {
+                val (name, folder) = nf
+                val old = db.library(id)?.folder
+                if (old != null && old != folder) moveFolder(File(old), File(folder))
+                db.putLibrary(id, name, folder)
+                File(folder).mkdirs()
+            }
+            db.setRules(rules)
+            log("Folders to sync changed")
+        }
+        addScanRoots()
+    }
+
+    /** Each phone folder is one of Trueform's music folders. */
+    private fun addScanRoots() {
+        val roots = library.scanRoots()
+        val add = db.libraries().map { it.folder.trimEnd('/') }.filter { !LibraryRepo.included(it, roots) }
+        if (add.isEmpty()) return
+        library.setScanRoots(roots.filter { r -> add.none { it == r.path } } + add.map { LibraryRepo.Root(it, true) })
+        scanner.request()
+    }
+
+    /** A library's phone folder moved: a rename on the same storage; elsewhere its copies are fetched again. */
+    private fun moveFolder(from: File, to: File) {
+        if (!from.exists() || to.exists()) return
+        to.parentFile?.mkdirs()
+        if (from.renameTo(to)) log("Moved ${from.path} to ${to.path}") else log("Couldn't move ${from.path}: copying again from the PC")
+    }
+
+    /** Suggested phone folders for a library: one Syncthing used first (its `.stfolder` marker), then storage/<name>. */
+    fun suggestFolders(name: String): List<String> {
+        val vols = StorageRoots.volumes(context).filter { it.mounted }
+        fun dirs(d: File) = d.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") && it.name != "Android" }.orEmpty()
+        val syncthing = vols.flatMap { v -> dirs(File(v.path)).let { l1 -> l1 + l1.flatMap(::dirs) } }
+            .filter { File(it, ".stfolder").exists() }.map { it.path }
+        val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "Music" }
+        val primary = vols.firstOrNull { it.primary }?.path ?: Environment.getExternalStorageDirectory().path
+        return (syncthing + "$primary/$safe").distinct()
+    }
+
+    // --- a run ---------------------------------------------------------------------------------------------------------
+
+    private fun busy(doing: String, progress: Progress? = null) = _state.update { it.copy(running = true, doing = doing, progress = progress) }
+
+    private fun fail(p: Problem, text: String) {
+        log(text)
+        _state.update { it.copy(problem = p, problemText = text) }
+    }
+
+    /** One sync: the PC's changes in, copies placed, decisions listed. [stopped]: the job was told to stop. */
+    suspend fun runSync(stopped: () -> Boolean = { false }) = withContext(Dispatchers.IO) {
+        if (!conf.paired) return@withContext
+        mutex.withLock {
+            _state.update { it.copy(running = true, doing = "Checking for changes", progress = null, problem = null, problemText = "") }
+            var changedFiles = 0
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+                    fail(Problem.NO_ACCESS, "Trueform needs All files access to keep your music in step.")
+                    return@withLock
+                }
+                val pc = api.libraries()
+                conf.urls = conf.urls + pc.altUrls
+                if (pc.serverName.isNotBlank()) conf.serverName = pc.serverName
+                pcTotals = pc.libraries.sumOf { it.files } to pc.libraries.sumOf { it.bytes }
+                _state.update { s -> s.copy(serverName = conf.serverName, offline = pc.libraries.filter { !it.online }.map { it.name },
+                    indexing = pc.libraries.sumOf { it.indexing }) }
+                for (lib in db.libraries()) {
+                    if (stopped()) break
+                    val p = pc.libraries.firstOrNull { it.id == lib.id }
+                    if (p != null && p.name != lib.name) db.rename(lib.id, p.name)
+                    if (p == null) { changedFiles += gone(lib); continue }   // removed on the PC, or no longer this account's
+                    if (!p.online) continue
+                    fetch(lib)
+                    changedFiles += apply(db.library(lib.id) ?: continue, stopped)
+                }
+                if (!stopped() && _state.value.problem == null) {
+                    conf.lastSync = System.currentTimeMillis()
+                    _state.update { it.copy(lastSync = conf.lastSync) }
+                }
+            } catch (e: SyncApi.HttpError) {
+                if (e.code == "music_sync_off") fail(Problem.OFF, e.message ?: "Music sync is off on the PC.")
+                else fail(Problem.OTHER, e.message ?: "The PC refused.")
+            } catch (e: IOException) {
+                fail(Problem.UNREACHABLE, "Can't reach ${conf.serverName.ifBlank { "the PC" }}.")
+                Log.i(TAG, "unreachable", e)
+            } finally {
+                recount()
+                _state.update { it.copy(running = false, doing = "", progress = null) }
+                if (changedFiles > 0) scanner.request()
+            }
+            report()
+        }
+    }
+
+    /** Reads the decisions and counts again without the PC (app start, after a decision). */
+    suspend fun refresh() = withContext(Dispatchers.IO) {
+        if (!conf.paired) return@withContext
+        mutex.withLock { recount() }
+    }
+
+    private fun fetch(lib: SyncDb.Lib) {
+        var cacheId = lib.cacheId
+        var cursor = lib.cursor
+        var first = true
+        while (true) {
+            val ch = api.changes(lib.id, cacheId, cursor)
+            db.applyChanges(lib.id, ch.reset && first, ch.entries, ch.cacheId, ch.cursor)
+            cacheId = ch.cacheId
+            cursor = ch.cursor
+            first = false
+            if (!ch.more) break
+        }
+    }
+
+    /** The syncable files in a phone folder: audio, and artwork in a folder that holds audio. */
+    private fun walk(root: File): Map<String, Disk> {
+        val all = HashMap<String, Disk>()
+        fun visit(dir: File, rel: String) {
+            for (f in dir.listFiles() ?: return) {
+                if (f.name.startsWith(".")) continue
+                val r = if (rel.isEmpty()) f.name else "$rel/${f.name}"
+                if (f.isDirectory) visit(f, r)
+                else if (SyncPlanner.isAudio(f.name) || SyncPlanner.isArt(f.name)) all[r] = Disk(r, f.length(), f.lastModified())
+            }
+        }
+        visit(root, "")
+        val keep = SyncPlanner.syncable(all.keys)
+        return all.filterKeys { it in keep }
+    }
+
+    private fun planFor(lib: SyncDb.Lib, rules: Map<String, Boolean>): List<Step>? {
+        val root = File(lib.folder)
+        if (!root.isDirectory || !root.canRead()) return null   // an SD card out, say: nothing here counts as deleted
+        return SyncPlanner.plan(db.remote(lib.id), db.local(lib.id), walk(root)) { SyncPlanner.chosen(SyncPlanner.key(lib.id, it), rules) }
+    }
+
+    /** Applies one library's plan; answers how many files changed here. */
+    private fun apply(lib: SyncDb.Lib, stopped: () -> Boolean): Int {
+        val root = File(lib.folder)
+        if (!root.isDirectory) root.mkdirs()
+        val steps = planFor(lib, db.rules()) ?: run {
+            fail(Problem.FOLDER_MISSING, "The folder for ${lib.name} isn't there (${lib.folder}). Is the SD card in?")
+            return 0
+        }
+        var changed = 0
+        for (s in steps.filterIsInstance<Step.Forget>()) db.dropLocal(lib.id, s.path)
+
+        val adopt = steps.filterIsInstance<Step.Adopt>()
+        adopt.forEachIndexed { i, s ->
+            if (stopped()) return changed
+            busy("Checking the music already here", Progress(i, adopt.size, 0, 0, s.path))
+            val sha = runCatching { sha256(File(root, s.path)) }.getOrNull() ?: return@forEachIndexed
+            // The same: synced. Not the same: remembered as the phone's own version (an mtime no file has), so the
+            // planner lists it as changed here instead of reading it again every run.
+            db.putLocal(lib.id, Local(s.path, s.disk.size, if (sha == s.remote.sha) s.disk.mtime else -1, sha))
+        }
+        if (adopt.isNotEmpty()) log("${lib.name}: ${adopt.size} files already here checked")
+
+        for (s in steps.filterIsInstance<Step.Move>()) {
+            if (stopped()) return changed
+            if (move(lib, root, s)) changed++
+        }
+
+        val removals = steps.filterIsInstance<Step.Remove>()
+        val byPc = removals.count { it.fromPc }
+        val limit = settings[S.syncAskOver]
+        val holdPc = byPc > limit && !removalsApproved
+        if (holdPc) {
+            val folders = removals.filter { it.fromPc }.map { SyncPlanner.parentOf(it.path).ifEmpty { lib.name } }.distinct()
+            _state.update { it.copy(askRemove = byPc to folders.take(3)) }
+            log("${lib.name}: the PC removed $byPc files; waiting for an OK before removing them here")
+        } else {
+            removalsApproved = false
+            _state.update { it.copy(askRemove = null) }
+        }
+        for (s in removals) {
+            if (s.fromPc && holdPc) continue
+            val f = File(root, s.path)
+            if (!f.exists() || f.delete()) {
+                db.dropLocal(lib.id, s.path)
+                pruneEmpty(f.parentFile, root)
+                changed++
+            }
+        }
+        if (removals.isNotEmpty() && !holdPc) log("${lib.name}: ${removals.size} removed (${byPc} by the PC)")
+
+        val downloads = steps.filterIsInstance<Step.Download>()
+        val total = downloads.sumOf { it.remote.size }
+        var bytes = 0L
+        downloads.forEachIndexed { i, s ->
+            if (stopped()) return changed
+            val free = StatFs(root.path).availableBytes
+            if (free < FLOOR + s.remote.size) {
+                fail(Problem.STORAGE, "Phone storage nearly full: ${human(FLOOR + s.remote.size - free)} more is needed. Free some space or sync fewer folders.")
+                return changed
+            }
+            busy("Copying", Progress(i, downloads.size, bytes, total, s.path))
+            if (download(lib, root, s.remote, i, downloads.size, bytes, total)) {
+                changed++
+                if (changed % 200 == 0) scanner.request()
+            }
+            bytes += s.remote.size
+        }
+        if (downloads.isNotEmpty()) log("${lib.name}: ${downloads.size} copied from the PC")
+        return changed
+    }
+
+    /** The PC dropped a library (or this account may no longer sync it): its copies count as removed by the PC. */
+    private fun gone(lib: SyncDb.Lib): Int {
+        val locals = db.local(lib.id).values.filter { !it.phoneOnly }
+        if (locals.size > settings[S.syncAskOver] && !removalsApproved) {
+            _state.update { it.copy(askRemove = locals.size to listOf(lib.name)) }
+            log("${lib.name} is no longer on the PC; waiting for an OK before removing ${locals.size} files here")
+            return 0
+        }
+        removalsApproved = false
+        val root = File(lib.folder)
+        var n = 0
+        for (l in locals) {
+            val f = File(root, l.path)
+            if (f.isFile && f.length() == l.size && f.lastModified() == l.mtime && f.delete()) n++
+        }
+        db.dropLibrary(lib.id)
+        log("${lib.name} is no longer on the PC: $n copies removed")
+        return n
+    }
+
+    private fun move(lib: SyncDb.Lib, root: File, s: Step.Move): Boolean {
+        val from = File(root, s.from.path)
+        val to = File(root, s.to.path)
+        to.parentFile?.mkdirs()
+        library.moveTrack(from.path, to.path)
+        val ok = if (from.path.equals(to.path, ignoreCase = true)) {
+            // Android's storage ignores case: a rename that only changes case goes through another name
+            val tmp = File(to.parentFile, ".trueform-move-${System.nanoTime()}")
+            from.renameTo(tmp) && tmp.renameTo(to)
+        } else from.renameTo(to)
+        if (!ok) {
+            library.moveTrack(to.path, from.path)
+            log("Couldn't move ${s.from.path} to ${s.to.path}")
+            return false
+        }
+        db.dropLocal(lib.id, s.from.path)
+        db.putLocal(lib.id, Local(s.to.path, to.length(), to.lastModified(), s.to.sha))
+        pruneEmpty(from.parentFile, root)
+        if (SyncPlanner.isArt(to.name)) library.forgetArt(to.parent ?: "")
+        return true
+    }
+
+    /** Copies one file from the PC: into `.trueform/tmp` beside it (same storage), checked, then renamed into place. */
+    private fun download(lib: SyncDb.Lib, root: File, r: Remote, i: Int, n: Int, before: Long, total: Long): Boolean {
+        val key = "${lib.id}/${r.path}"
+        if (key in skipped) return false
+        val tmp = File(root, ".trueform/tmp/${r.sha}.part")
+        File(root, ".trueform").mkdirs()
+        File(root, ".trueform/.nomedia").let { if (!it.exists()) runCatching { it.createNewFile() } }
+        try {
+            if (tmp.length() > r.size) tmp.delete()
+            api.download(lib.id, r.path, tmp) { got -> _state.update { it.copy(progress = Progress(i, n, before + got, total, r.path)) } }
+            if (tmp.length() != r.size || sha256(tmp) != r.sha) {
+                tmp.delete()
+                log("${r.path} arrived damaged or changed on the PC meanwhile; trying again next time")
+                return false
+            }
+            val target = File(root, r.path)
+            target.parentFile?.mkdirs()
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                skipped += key
+                log("Couldn't place ${r.path}" + if (target.name.toByteArray().size > 255) " (name too long for Android)" else "")
+                return false
+            }
+            runCatching { target.setLastModified(r.mtime) }
+            db.putLocal(lib.id, Local(r.path, target.length(), target.lastModified(), r.sha))
+            if (SyncPlanner.isArt(target.name)) library.forgetArt(target.parent ?: "")
+            return true
+        } catch (e: SyncApi.HttpError) {
+            log("${r.path}: ${e.message}")   // gone from the PC meanwhile: the next run catches up
+            return false
+        }
+    }
+
+    private fun pruneEmpty(dir: File?, root: File) {
+        var d = dir
+        while (d != null && d != root && d.path.startsWith(root.path)) {
+            if (d.list()?.isEmpty() != true || !d.delete()) return
+            d = d.parentFile
+        }
+    }
+
+    /** Counts and decisions from what is known, without the PC. */
+    private fun recount() {
+        val rules = db.rules()
+        val decisions = ArrayList<Decision>()
+        var synced = 0; var syncedB = 0L; var waiting = 0; var waitingB = 0L; var phoneOnly = 0; var phoneOnlyB = 0L
+        val libs = db.libraries()
+        for (lib in libs) {
+            val steps = planFor(lib, rules) ?: continue
+            val locals = db.local(lib.id).values
+            for (l in locals) if (l.phoneOnly) { phoneOnly++; phoneOnlyB += l.size } else { synced++; syncedB += l.size }
+            for (s in steps) when (s) {
+                is Step.Download -> { waiting++; waitingB += s.remote.size }
+                is Step.Decide -> decisions += Decision(lib.id, lib.name, s.kind, s.path, s.disk?.size ?: s.local?.size ?: s.remote?.size ?: 0,
+                    s.local, s.remote, s.disk)
+                else -> Unit
+            }
+        }
+        // Adoptions that turned out different are decisions too
+        _state.update {
+            it.copy(paired = conf.paired, serverName = conf.serverName, lastSync = conf.lastSync, synced = synced, syncedBytes = syncedB,
+                waiting = waiting, waitingBytes = waitingB, phoneOnly = phoneOnly, phoneOnlyBytes = phoneOnlyB,
+                pcOnly = (pcTotals.first - synced).coerceAtLeast(0), pcOnlyBytes = (pcTotals.second - syncedB).coerceAtLeast(0),
+                decisions = decisions.sortedWith(compareBy({ it.kind }, { it.libraryName }, { it.path })), libraries = libs.size)
+        }
+    }
+
+    private fun report() {
+        val s = _state.value
+        runCatching { api.status(s.synced.toLong(), s.syncedBytes, s.waiting.toLong(), s.decisions.size.toLong(), conf.lastSync) }
+    }
+
+    // --- decisions (docs/plan/12-sync.md section 2) ----------------------------------------------------------------------
+
+    private fun lib(id: Long) = db.library(id) ?: throw IOException("That library isn't synced any more.")
+
+    /** "Send to PC": the PC gets the phone's file at the same path (a changed one replaces the PC's, which goes to its Trash). */
+    suspend fun sendToPc(ds: List<Decision>): String? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            var err: String? = null
+            ds.forEachIndexed { i, d ->
+                if (err != null) return@forEachIndexed
+                val lib = lib(d.library)
+                val f = File(lib.folder, d.path)
+                busy("Sending to the PC", Progress(i, ds.size, 0, 0, d.path))
+                try {
+                    val sha = sha256(f)
+                    val replaces = d.remote?.sha?.takeIf { d.kind == Kind.CHANGED }
+                    val sent = try {
+                        upload(lib.id, d.path, f, sha, replaces); true
+                    } catch (e: SyncApi.HttpError) {
+                        if (e.code == "exists" && e.detail?.optString("sha256") == sha) true else throw e
+                    }
+                    if (sent) {
+                        db.putLocal(lib.id, Local(d.path, f.length(), f.lastModified(), sha))
+                        db.putRemote(lib.id, Remote(d.path, f.length(), f.lastModified(), sha))
+                        log("Sent ${d.path} to the PC")
+                    }
+                } catch (e: SyncApi.HttpError) {
+                    err = if (e.code == "exists") "${d.path}: a different file is already there on the PC." else e.message
+                } catch (e: IOException) {
+                    err = "Can't reach ${conf.serverName.ifBlank { "the PC" }}."
+                }
+            }
+            recount()
+            _state.update { it.copy(running = false, doing = "", progress = null) }
+            err
+        }
+    }
+
+    private fun upload(lib: Long, path: String, f: File, sha: String, replaces: String?) {
+        val size = f.length()
+        val up = api.uploadStart(lib, path, size, sha, replaces)
+        var offset = up.offset
+        f.inputStream().use { inp ->
+            if (offset > 0) inp.skip(offset)
+            while (offset < size) {
+                val n = minOf(up.chunk, size - offset).toInt()
+                val buf = ByteArray(n)
+                var read = 0
+                while (read < n) { val r = inp.read(buf, read, n - read); if (r < 0) throw IOException("file shrank"); read += r }
+                offset = api.uploadChunk(up.id, offset, buf)
+            }
+        }
+        api.uploadCommit(up.id)
+    }
+
+    /** "Keep on phone only": never asked about again. */
+    suspend fun keepPhoneOnly(ds: List<Decision>) = settle {
+        for (d in ds) d.disk?.let { db.putLocal(d.library, Local(d.path, it.size, it.mtime, "", phoneOnly = true)) }
+    }
+
+    /** "Put back": the PC's copy comes back on the next run. */
+    suspend fun putBack(ds: List<Decision>) = settle { for (d in ds) db.dropLocal(d.library, d.path) }.also { kick() }
+
+    /** "Keep off this phone": stays on the PC, stops syncing here. */
+    suspend fun keepOff(ds: List<Decision>) = settle {
+        val rules = db.rules().toMutableMap()
+        for (d in ds) { rules[SyncPlanner.key(d.library, d.path)] = false; db.dropLocal(d.library, d.path) }
+        db.setRules(rules)
+    }
+
+    /** "Use the PC's copy": the phone's changed file is replaced by the PC's. */
+    suspend fun usePcCopy(ds: List<Decision>) = settle {
+        for (d in ds) {
+            val r = d.remote ?: continue
+            val lib = lib(d.library)
+            db.dropLocal(lib.id, d.path)
+            download(lib, File(lib.folder), r, 0, 1, 0, r.size)
+        }
+    }
+
+    /** "Delete on PC too" for files deleted here: to the PC's Trash; [Undo] puts them back on the PC. */
+    suspend fun deleteOnPc(ds: List<Decision>): String? = withContext(Dispatchers.IO) {
+        val trashed = ArrayList<Long>()
+        val err = mutex.withLock {
+            var err: String? = null
+            for ((libId, group) in ds.groupBy { it.library }) {
+                val items = group.mapNotNull { d -> (d.local?.sha ?: d.remote?.sha)?.let { d.path to it } }
+                try {
+                    val r = api.delete(libId, items)
+                    for ((p, id) in r.trashed) { trashed += id; db.dropLocal(libId, p); db.dropRemote(libId, p) }
+                    if (r.refused.isNotEmpty()) err = refusal(r.refused)
+                    log("Deleted ${r.trashed.size} on the PC")
+                } catch (e: SyncApi.HttpError) { err = e.message } catch (e: IOException) { err = "Can't reach ${conf.serverName.ifBlank { "the PC" }}." }
+            }
+            recount()
+            err
+        }
+        if (trashed.isNotEmpty()) offerUndo("${trashed.size} ${if (trashed.size == 1) "file" else "files"} moved to the PC's Trash", trashed)
+        err
+    }
+
+    private fun refusal(refused: List<Pair<String, String>>): String {
+        val (path, why) = refused.first()
+        val more = if (refused.size > 1) " (and ${refused.size - 1} more)" else ""
+        return when (why) {
+            "not_yours" -> "$path$more: another account added it, so only an admin can delete it on the PC."
+            "changed" -> "$path$more changed on the PC since; it wasn't deleted there."
+            else -> "$path$more is already gone from the PC."
+        }
+    }
+
+    private fun offerUndo(message: String, trashIds: List<Long>) {
+        _undo.tryEmit(Undo(message) {
+            withContext(Dispatchers.IO) { for (id in trashIds) runCatching { api.restore(id) } }
+            kick()
+        })
+    }
+
+    /** Runs a decision; answers a problem in plain words, or null. */
+    private suspend fun settle(block: suspend () -> Unit): String? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val err = try {
+                block(); null
+            } catch (e: SyncApi.HttpError) {
+                e.message
+            } catch (e: IOException) {
+                "Can't reach ${conf.serverName.ifBlank { "the PC" }}."
+            }
+            recount()
+            _state.update { it.copy(progress = null) }
+            err
+        }
+    }
+
+    /** OK for removals beyond the limit, then a run. */
+    fun approveRemovals() { removalsApproved = true; kick() }
+
+    /** A run soon, on the app's scope (decisions that need the PC's copies, Undo). */
+    fun kick() { scope.launch { runSync() } }
+
+    // --- deleting from Trueform's menus ----------------------------------------------------------------------------------
+
+    /** Where a file or folder of the phone sits in sync: its library and relative path, or null outside every sync folder. */
+    fun locate(path: String): Pair<SyncDb.Lib, String>? = db.libraries().firstNotNullOfOrNull { l ->
+        val root = l.folder.trimEnd('/')
+        when {
+            path == root -> l to ""
+            path.startsWith("$root/") -> l to path.removePrefix("$root/")
+            else -> null
+        }
+    }
+
+    /** Whether a path holds synced copies (the Delete sheet then offers "Delete from phone and PC"). */
+    fun isSynced(path: String): Boolean = locate(path)?.let { (lib, rel) ->
+        db.local(lib.id).values.any { !it.phoneOnly && (rel.isEmpty() || it.path == rel || it.path.startsWith("$rel/")) }
+    } ?: false
+
+    /**
+     * The Delete sheet: [paths] are files or folders of the phone. [alsoPc]: synced copies go to the PC's Trash first, and
+     * only those the PC took leave the phone. Otherwise they leave the phone and stop syncing. Answers a problem, or null.
+     */
+    suspend fun deleteHere(paths: List<String>, alsoPc: Boolean): String? = withContext(Dispatchers.IO) {
+        val trashed = ArrayList<Long>()
+        val excluded = ArrayList<String>()
+        var count = 0
+        val err = mutex.withLock {
+            var err: String? = null
+            for (p in paths) {
+                val at = locate(p)
+                if (at == null) {   // not a synced folder: an ordinary delete
+                    count += deleteTree(File(p))
+                    continue
+                }
+                val (lib, rel) = at
+                val locals = db.local(lib.id).values.filter { rel.isEmpty() || it.path == rel || it.path.startsWith("$rel/") }
+                if (alsoPc) {
+                    val synced = locals.filter { !it.phoneOnly }
+                    try {
+                        val r = if (synced.isEmpty()) SyncApi.Deleted(emptyList(), emptyList())
+                            else api.delete(lib.id, synced.map { it.path to it.sha })
+                        for ((rp, id) in r.trashed) {
+                            trashed += id
+                            if (File(lib.folder, rp).delete()) count++
+                            db.dropLocal(lib.id, rp); db.dropRemote(lib.id, rp)
+                        }
+                        if (r.refused.isNotEmpty()) err = refusal(r.refused)
+                        // what was never synced goes too; what the PC refused stays here (its ledger row says so)
+                        val ledger = db.local(lib.id)
+                        count += deleteTree(File(lib.folder, rel)) { f -> ledger[relOf(lib, f)]?.phoneOnly != false }
+                    } catch (e: SyncApi.HttpError) { err = e.message } catch (e: IOException) { err = "Can't reach ${conf.serverName.ifBlank { "the PC" }}. Nothing was deleted." }
+                } else {
+                    val key = SyncPlanner.key(lib.id, rel)
+                    val rules = db.rules().toMutableMap()
+                    rules[key] = false
+                    excluded += key
+                    db.setRules(rules)
+                    for (l in locals) db.dropLocal(lib.id, l.path)
+                    count += deleteTree(File(lib.folder, rel))
+                }
+                pruneEmpty(File(lib.folder, rel).parentFile, File(lib.folder))
+            }
+            recount()
+            err
+        }
+        scanner.request()
+        if (trashed.isNotEmpty()) offerUndo("Deleted from the phone and the PC", trashed)
+        else if (excluded.isNotEmpty()) _undo.tryEmit(Undo("Removed from this phone") {
+            withContext(Dispatchers.IO) { mutex.withLock { db.setRules(db.rules() - excluded.toSet()) } }
+            kick()
+        })
+        log("Deleted $count files here" + if (alsoPc) ", ${trashed.size} on the PC" else "")
+        err
+    }
+
+    private fun relOf(lib: SyncDb.Lib, f: File) = f.path.removePrefix(lib.folder.trimEnd('/') + "/")
+
+    /** Deletes a file, or a folder's files (those [keep] allows) and the folders left empty. */
+    private fun deleteTree(f: File, keep: (File) -> Boolean = { true }): Int {
+        if (f.isFile) return if (keep(f) && f.delete()) 1 else 0
+        var n = 0
+        f.listFiles()?.forEach { n += deleteTree(it, keep) }
+        if (f.list()?.isEmpty() == true) f.delete()
+        return n
+    }
+
+    fun logLines(): List<Pair<Long, String>> = runCatching { db.logLines() }.getOrDefault(emptyList())
+
+    companion object {
+        private const val TAG = "TFSYNC"
+        /** Downloads stop with this much room left on the phone. */
+        const val FLOOR = 2_000_000_000L
+
+        fun sha256(f: File): String {
+            val md = MessageDigest.getInstance("SHA-256")
+            f.inputStream().use { inp ->
+                val buf = ByteArray(1 shl 20)
+                while (true) { val n = inp.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+            }
+            return md.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        fun human(b: Long): String = when {
+            b >= 1_000_000_000_000 -> "%.1f TB".format(b / 1e12)
+            b >= 1_000_000_000 -> "%.1f GB".format(b / 1e9)
+            b >= 1_000_000 -> "%.0f MB".format(b / 1e6)
+            else -> "%.0f KB".format(b / 1e3)
+        }
+    }
+}

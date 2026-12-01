@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Resume when a Bluetooth device connects (asked only when that setting is turned on) -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Music sync with the PC (docs/plan/12-sync.md 6.5): "Sync now" as a user-initiated transfer, the periodic job after a restart -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".TrueformApp"
@@ -28,6 +31,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.Trueform">
@@ -48,6 +52,13 @@
                 <data android:scheme="file" />
                 <data android:scheme="content" />
                 <data android:mimeType="audio/*" />
+            </intent-filter>
+            <!-- Cloudform's pairing code for music sync: the phone's camera opens trueform://pair?server=…&code=… -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="trueform" android:host="pair" />
             </intent-filter>
         </activity>
 
@@ -88,6 +99,11 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
+        <!-- Music sync runs (docs/plan/12-sync.md 6.4) -->
+        <service
+            android:name=".sync.SyncJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- The package installer's answers for an in-app update -->
         <receiver
             android:name=".update.UpdateReceiver"

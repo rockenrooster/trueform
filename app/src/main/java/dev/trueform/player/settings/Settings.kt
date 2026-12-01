@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.map
 enum class Applies { LIVE, RELOAD_STREAM, RESCAN, RECREATE_PLAYER, NEXT_START }
 
 enum class Category(val title: String) {
-    LIBRARY("Library"), PLAYBACK("Playback"), AUDIO("Audio"), EQUALIZER("Equalizer"), LOOK("Look and feel"),
+    LIBRARY("Library"), SYNC("Sync"), PLAYBACK("Playback"), AUDIO("Audio"), EQUALIZER("Equalizer"), LOOK("Look and feel"),
     CAST("Cast"), BLUETOOTH("Bluetooth and outputs"), UPDATES("Updates"), ADVANCED("Advanced"),
 }
 

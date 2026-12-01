@@ -96,7 +96,7 @@ class Scanner(
     // --- the scan --------------------------------------------------------------------------------------------------
 
     private data class Found(val path: String, val name: String, val dir: String, val size: Long, val mtime: Long)
-    private data class Known(val id: Long, val path: String, val name: String, val size: Long, val mtime: Long)
+    private data class Known(val id: Long, val path: String, val name: String, val size: Long, val mtime: Long, val folderId: Long)
 
     private suspend fun run(full: Boolean) {
         val roots = repo.scanRoots()
@@ -115,8 +115,8 @@ class Scanner(
         _progress.value = Progress(Phase.WALKING, found = found.size)
 
         val known = HashMap<String, Known>()
-        db.query("SELECT id, path, file_name, size, mtime FROM tracks") {
-            Known(it.getLong(0), it.getString(1), it.getString(2), it.getLong(3), it.getLong(4))
+        db.query("SELECT id, path, file_name, size, mtime, folder_id FROM tracks") {
+            Known(it.getLong(0), it.getString(1), it.getString(2), it.getLong(3), it.getLong(4), it.getLong(5))
         }.forEach { known[it.path] = it }
 
         fun underReadable(path: String) = readable.any { path.startsWith("$it/") }
@@ -139,6 +139,8 @@ class Scanner(
 
         // Folders: every directory with a file, and its ancestors up to its top folder.
         val folderIds = upsertFolders(found.values.map { it.dir }.toSet(), roots)
+        // Rows whose path was changed for them (music sync renames a file and its row together) join their new folder.
+        val misplaced = found.values.mapNotNull { f -> known[f.path]?.takeIf { it.folderId != folderIds.getValue(f.dir) }?.let { it.id to folderIds.getValue(f.dir) } }
         val now = System.currentTimeMillis()
         val ins = db.writableDatabase.compileStatement(
             "INSERT INTO tracks(path, folder_id, file_name, size, mtime, title, date_added) VALUES (?, ?, ?, ?, ?, '', ?)")
@@ -156,6 +158,7 @@ class Scanner(
                     "path = ?", arrayOf(f.path))
                 known[f.path]?.let { delete("waveforms", "track_id = ?", arrayOf(it.id.toString())) }
             }
+            for ((id, folder) in misplaced) update("tracks", Db.values("folder_id" to folder), "id = ?", arrayOf(id.toString()))
             for ((k, f) in moves) update("tracks", Db.values("path" to f.path, "file_name" to f.name, "folder_id" to folderIds.getValue(f.dir)),
                 "id = ?", arrayOf(k.id.toString()))
             for (k in reallyGone) {

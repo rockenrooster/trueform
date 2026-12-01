@@ -8,6 +8,7 @@ import dev.trueform.player.settings.Category.EQUALIZER
 import dev.trueform.player.settings.Category.LIBRARY
 import dev.trueform.player.settings.Category.LOOK
 import dev.trueform.player.settings.Category.PLAYBACK
+import dev.trueform.player.settings.Category.SYNC
 import dev.trueform.player.settings.Category.UPDATES
 
 enum class OutputRate(val hz: Int, val label: String) {
@@ -36,6 +37,9 @@ enum class WaveColor(val label: String) { SPECTRAL("Spectral"), ACCENT("Accent")
 enum class CastQuality(val bits: Int, val maxRate: Int, val label: String) {
     HIGH(24, 96000, "24-bit up to 96 kHz"), COMPAT(16, 48000, "16-bit 48 kHz (compatibility)"),
 }
+enum class SyncEvery(val minutes: Int, val label: String) {
+    M15(15, "15 minutes"), H1(60, "Hour"), H2(120, "2 hours"), H6(360, "6 hours"), D1(1440, "Day"),
+}
 enum class NotificationButtons(val label: String) { SHUFFLE_REPEAT("Shuffle and repeat"), NONE("None") }
 
 /** Every setting, its default and its row (docs/plan/09-settings.md). */
@@ -53,6 +57,15 @@ object S {
     val afterQueue = Choice("after_queue", AfterQueue.NEXT_FOLDER, LIBRARY, "After the queue ends", AfterQueue.entries, { it.label }, keywords = "folder continue next")
     val artPrefer = Choice("art_prefer", ArtPrefer.EMBEDDED, LIBRARY, "Artwork: prefer", ArtPrefer.entries, { it.label }, keywords = "cover album art")
     val libraryTabs = Text("library_tabs", "folders,albums,artists,songs,playlists", LIBRARY, "Library tabs", "Order and visibility of the library sections", "tabs sections")
+
+    // Sync with the PC (docs/plan/12-sync.md): pairing, folders and review live on the Sync screen
+    val syncOpen = Action("sync_open", SYNC, "Sync with your PC", "Status, folders to sync and changes to review", "cloudform pc computer music sync pair syncthing")
+    val syncAuto = Toggle("sync_auto", true, SYNC, "Sync automatically", "Look for changes on the PC by itself", "background")
+    val syncEvery = Choice("sync_every", SyncEvery.H2, SYNC, "Check every", SyncEvery.entries, { it.label }, keywords = "interval")
+    val syncMobileData = Toggle("sync_mobile_data", false, SYNC, "Use mobile data", "Off: sync waits for Wi-Fi", "cellular metered")
+    val syncCharging = Toggle("sync_charging", false, SYNC, "Only while charging", keywords = "battery")
+    val syncAskOver = Number("sync_ask_over", 50, SYNC, "Ask before removing more than", 10..1000, 10, "files", "When the PC removed this many, sync asks first", "delete safety")
+    val syncLog = Action("sync_log", SYNC, "Sync log", "What sync did lately", "debug history")
 
     // Playback
     val previousRestarts = Toggle("prev_restarts", true, PLAYBACK, "Previous restarts the track after 3 s", keywords = "back previous")
@@ -134,6 +147,7 @@ object S {
     val all: List<Setting<*>> = listOf(
         musicFolders, scanOnStart, watchMusic, rescan, fullRescan, allFilesAccess, minDurationSec, folderSort, tapPlays,
         afterQueue, artPrefer, libraryTabs,
+        syncOpen, syncAuto, syncEvery, syncMobileData, syncCharging, syncAskOver, syncLog,
         previousRestarts, stopOnSwipe, playOnOpen, respectFocus, resumeAfterInterruption, sleepFade, keepScreenOn,
         outputRate, maxRate, resamplerQuality, audioBufferMs, replayGain, replayGainPreamp, untaggedPreamp, replayGainNoClip,
         limiter, limiterCeiling,

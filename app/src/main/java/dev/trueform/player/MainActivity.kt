@@ -68,6 +68,18 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (hasAudioPermission(this) && !needsSetup && g.settings[S.scanOnStart]) g.scanner.request()
+        // Music sync (docs/plan/12-sync.md 6.4): the periodic job follows the settings; a quick run at app start.
+        lifecycleScope.launch {
+            val paired = withContext(Dispatchers.IO) { g.sync.conf.paired }
+            if (paired) {
+                g.sync.refresh()
+                if (g.settings[S.syncAuto]) dev.trueform.player.sync.SyncJob.soon(this@MainActivity, g.settings)
+            }
+            g.settings.version.collect {
+                val p = withContext(Dispatchers.IO) { g.sync.conf.paired }
+                dev.trueform.player.sync.SyncJob.schedule(this@MainActivity, g.settings, p)
+            }
+        }
         if (g.settings[S.playOnOpen]) lifecycleScope.launch { g.controller(); if (g.corePlayer.mediaItemCount > 0) { g.corePlayer.prepare(); g.corePlayer.play() } }
     }
 
@@ -103,6 +115,10 @@ class MainActivity : ComponentActivity() {
     private fun handleOpenWith(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
+        if (uri.scheme == "trueform") {   // a pairing link from Cloudform's QR code (docs/plan/12-sync.md section 7)
+            g.sync.pendingLink.value = uri.toString()
+            return
+        }
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) { g.openWith(uri) }
             if (!ok) android.widget.Toast.makeText(this@MainActivity, "Trueform can't open that file", android.widget.Toast.LENGTH_LONG).show()

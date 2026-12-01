@@ -94,6 +94,10 @@ sealed interface Dest {
     data class Settings(val category: Category? = null) : Dest
     data object Equalizer : Dest
     data object Folders : Dest
+    /** Music sync with the PC (docs/plan/12-sync.md): status or pairing, folders to sync, changes to review. */
+    data object Sync : Dest
+    data object SyncFolders : Dest
+    data object SyncReview : Dest
 }
 
 @Stable
@@ -160,6 +164,14 @@ private fun Main(g: AppGraph) {
     val snackbar = remember { SnackbarHostState() }
     val holder = rememberSaveableStateHolder()
     LaunchedEffect(Unit) { g.queue.messages.collect { snackbar.showSnackbar(it) } }
+    // Music sync: Undo for deletes, and a pairing link the camera opened (docs/plan/12-sync.md 6.3)
+    LaunchedEffect(Unit) {
+        g.sync.undoOffers.collect { u ->
+            if (snackbar.showSnackbar(u.message, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Long) ==
+                androidx.compose.material3.SnackbarResult.ActionPerformed) u.run()
+        }
+    }
+    LaunchedEffect(Unit) { g.sync.pendingLink.collect { if (it != null && nav.top != Dest.Sync) nav.push(Dest.Sync) } }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) {   // a crash last time: offer the report once (docs/plan/11-testing-hardening.md hardening 1)
         val f = dev.trueform.player.system.Logs.crashFile(context)
@@ -261,6 +273,9 @@ private fun Main(g: AppGraph) {
                             is Dest.Settings -> SettingsScreen(dest.category, actions)
                             Dest.Equalizer -> EqScreen(actions)
                             Dest.Folders -> FolderPicker(onDone = { actions.back() }, onBack = { actions.back() })
+                            Dest.Sync -> dev.trueform.player.ui.sync.SyncScreen(actions)
+                            Dest.SyncFolders -> dev.trueform.player.ui.sync.SyncFoldersScreen(actions)
+                            Dest.SyncReview -> dev.trueform.player.ui.sync.SyncReviewScreen(actions)
                         }
                     }
                 }

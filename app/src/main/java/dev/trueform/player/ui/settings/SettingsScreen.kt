@@ -133,6 +133,12 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
     fun run(a: Action) {
         when (a.key) {
             S.musicFolders.key -> actions.open(Dest.Folders)
+            S.syncOpen.key -> actions.open(Dest.Sync)
+            S.syncLog.key -> scope.launch {
+                val lines = withContext(Dispatchers.IO) { g.sync.logLines() }
+                val fmt = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault())
+                actions.sheet(SheetKind.Message("Sync log", lines.joinToString("\n") { "${fmt.format(it.first)}  ${it.second}" }.ifEmpty { "Nothing yet." }))
+            }
             S.openEqualizer.key -> actions.open(Dest.Equalizer)
             S.rescan.key -> g.scanner.request()
             S.fullRescan.key -> g.scanner.request(full = true)

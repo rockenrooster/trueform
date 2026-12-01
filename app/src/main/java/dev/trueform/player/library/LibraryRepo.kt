@@ -207,6 +207,22 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         db.writableDatabase.update("tracks", Db.values("art_hash" to hash), "id = ?", arrayOf(trackId.toString()))
     }
 
+    /**
+     * Music sync renames a file (docs/plan/12-sync.md 6.2, move): its row follows first, so play counts, playlists and the
+     * waveform stay with it even when the file name changes. The next scan files it under its new folder.
+     */
+    fun moveTrack(from: String, to: String) {
+        db.writableDatabase.update("tracks", Db.values("path" to to, "file_name" to to.substringAfterLast('/')), "path = ?", arrayOf(from))
+    }
+
+    /** A folder's picture changed (music sync added or replaced it): its tracks look their artwork up again. */
+    fun forgetArt(dir: String) {
+        db.writableDatabase.execSQL("UPDATE tracks SET art_hash = NULL WHERE path LIKE ? ESCAPE '\\' AND path NOT LIKE ? ESCAPE '\\'",
+            arrayOf("${like(dir)}/%", "${like(dir)}/%/%"))
+    }
+
+    private fun like(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
     fun countPlay(trackId: Long) {
         db.writableDatabase.execSQL("UPDATE tracks SET play_count = play_count + 1, last_played = ? WHERE id = ?",
             arrayOf<Any>(System.currentTimeMillis(), trackId))
