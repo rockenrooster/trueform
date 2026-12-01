@@ -208,7 +208,7 @@ private fun TrackActionsSheet(k: SheetKind.TrackActions, actions: UiActions) {
 private fun FolderActionsSheet(f: Folder, actions: UiActions) {
     val g = LocalGraph.current
     val scope = rememberCoroutineScope()
-    SheetTitle(f.name, "${f.tracksTotal} songs · ${formatTotal(f.durationTotalMs)}") {
+    SheetTitle(f.name, "${dev.trueform.player.ui.components.plural(f.tracksTotal, "song")} · ${formatTotal(f.durationTotalMs)}") {
         ArtImage(ArtKey.Folder(f.id), f.name, Modifier.size(48.dp), fallbackIcon = TfIcons.Folder)
     }
     fun withIds(block: (List<Long>) -> Unit) = scope.launch {
@@ -223,7 +223,7 @@ private fun FolderActionsSheet(f: Folder, actions: UiActions) {
         scope.launch { val ids = withContext(Dispatchers.IO) { g.library.tracksUnder(f.id, true) }; actions.sheet(SheetKind.AddToPlaylist(ids)) }
     }
     ActionRow(TfIcons.Delete, "Delete…", Tf.colors.danger) {
-        actions.sheet(SheetKind.Delete(listOf(f.path), f.name, "${f.tracksTotal} songs · ${formatTotal(f.durationTotalMs)}"))
+        actions.sheet(SheetKind.Delete(listOf(f.path), f.name, "${dev.trueform.player.ui.components.plural(f.tracksTotal, "song")} · ${formatTotal(f.durationTotalMs)}"))
     }
     ActionRow(TfIcons.Close, "Exclude from library", Tf.colors.danger) {
         scope.launch(Dispatchers.IO) {

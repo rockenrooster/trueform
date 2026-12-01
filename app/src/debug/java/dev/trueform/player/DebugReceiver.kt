@@ -154,9 +154,52 @@ class DebugReceiver : BroadcastReceiver() {
                 Log.i(TAG, "cast_http: base $base track ${t?.id} ${t?.extension} ${t?.path}")
             }
             "dump" -> {}
+            // Music sync (docs/plan/12-sync.md): drive it without the screens; each answers the sync state (TFSYNC).
+            "sync_pair" -> g.sync.pair(i.getStringExtra("link") ?: "", "Emulator", BuildConfig.VERSION_NAME, BuildConfig.BUILD_NUMBER.toLong())
+            "sync_rules" -> {   // --es json '{"":true,"3/Jazz":false}' --es folder /storage/emulated/0/Music: one library lands
+                // in <folder>, several in <folder>/<library name>; a library with a phone folder keeps it
+                val o = JSONObject(i.getStringExtra("json") ?: "{}")
+                val rules = o.keys().asSequence().associateWith { o.getBoolean(it) }
+                val base = i.getStringExtra("folder") ?: "/storage/emulated/0/Music"
+                val chosen = g.sync.pcLibraries().filter { dev.trueform.player.sync.SyncPlanner.state(dev.trueform.player.sync.SyncPlanner.key(it.id), rules) != 0 }
+                g.sync.saveChoice(rules, chosen.associate { it.id to (it.name to (it.folder ?: if (chosen.size == 1) base else "$base/${it.name}")) })
+            }
+            "sync_run" -> g.io.launch { g.sync.runSync() }   // poll with sync_state: a broadcast can't wait that long
+            "sync_state" -> g.sync.refresh()
+            "sync_decide" -> {   // --es kind ADDED|DELETED|CHANGED --es action send|keep|putback|keepoff|deletepc|usepc
+                val kind = dev.trueform.player.sync.SyncPlanner.Kind.valueOf(i.getStringExtra("kind") ?: "ADDED")
+                val ds = g.sync.state.value.decisions.filter { it.kind == kind }
+                val err = when (i.getStringExtra("action")) {
+                    "send" -> g.sync.sendToPc(ds)
+                    "keep" -> g.sync.keepPhoneOnly(ds)
+                    "putback" -> g.sync.putBack(ds)
+                    "keepoff" -> g.sync.keepOff(ds)
+                    "deletepc" -> g.sync.deleteOnPc(ds)
+                    "usepc" -> g.sync.usePcCopy(ds)
+                    else -> "unknown action"
+                }
+                if (err != null) Log.w(TAG, "sync_decide: $err")
+            }
+            "sync_delete" -> g.sync.deleteHere(listOf(i.getStringExtra("path") ?: ""), i.getBooleanExtra("pc", false))?.let { Log.w(TAG, "sync_delete: $it") }
+            "sync_approve" -> g.sync.approveRemovals()
+            "sync_undo" -> g.sync.lastUndo?.run?.invoke()   // what the snackbar's Undo does
+            "sync_unpair" -> g.sync.unpair()
             else -> Log.w(TAG, "unknown command $cmd")
         }
-        return if (cmd != "render") dump(g) else null
+        return if (cmd.startsWith("sync")) syncDump(g) else if (cmd != "render") dump(g) else null
+    }
+
+    private suspend fun syncDump(g: AppGraph): String {
+        val s = g.sync.state.value
+        val o = JSONObject().put("paired", s.paired).put("server", s.serverName).put("running", s.running).put("doing", s.doing)
+            .put("problem", s.problem?.name ?: "").put("problemText", s.problemText).put("synced", s.synced).put("syncedBytes", s.syncedBytes)
+            .put("waiting", s.waiting).put("phoneOnly", s.phoneOnly).put("pcOnly", s.pcOnly).put("libraries", s.libraries)
+            .put("askRemove", s.askRemove?.first ?: 0).put("lastSync", s.lastSync).put("offline", JSONArray(s.offline))
+            .put("decisions", JSONArray(s.decisions.map { "${it.kind} ${it.libraryName}/${it.path}" }))
+            .put("tracks", withContext(Dispatchers.IO) { g.library.trackCount() })
+            .put("log", JSONArray(withContext(Dispatchers.IO) { g.sync.logLines() }.take(12).map { it.second }))
+        Log.i("TFSYNC", o.toString())
+        return o.toString()
     }
 
     private suspend fun dump(g: AppGraph): String {

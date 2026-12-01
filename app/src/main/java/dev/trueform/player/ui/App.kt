@@ -305,7 +305,11 @@ private fun Main(g: AppGraph) {
                 player()
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
+        // the app's colours, not Material's: a raised dark surface, the action (Undo) in the accent
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp)) { data ->
+            androidx.compose.material3.Snackbar(data, containerColor = Tf.colors.surface3, contentColor = Tf.colors.text,
+                actionColor = Tf.colors.accent)
+        }
     }
     sheet?.let { SheetHost(it, ui, actions) }
 }

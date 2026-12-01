@@ -83,6 +83,9 @@ class SyncEngine(
     val state: StateFlow<State> = _state
     private val _undo = MutableSharedFlow<Undo>(extraBufferCapacity = 4)
     val undoOffers: SharedFlow<Undo> = _undo
+    /** The last Undo offered (the debug build's sync_undo takes it). */
+    @Volatile var lastUndo: Undo? = null
+        private set
     /** A `trueform://pair` link the phone's camera or browser opened, waiting for its owner to confirm. */
     val pendingLink = MutableStateFlow<String?>(null)
 
@@ -143,6 +146,28 @@ class SyncEngine(
     fun rules(): Map<String, Boolean> = db.rules()
     fun localFolders(): Map<Long, String> = db.libraries().associate { it.id to it.folder }
 
+    /**
+     * What a choice weighs: bytes chosen on the PC, and how many of them aren't on the phone yet. Libraries synced before
+     * count file by file (their index is here); others by their folders' sizes.
+     */
+    fun weigh(rules: Map<String, Boolean>, libs: List<PcLibrary>): Pair<Long, Long> {
+        var chosen = 0L
+        var toCopy = 0L
+        for (lib in libs) {
+            val remote = db.remote(lib.id)
+            if (remote.isNotEmpty()) {
+                val local = db.local(lib.id)
+                for (r in remote.values) if (SyncPlanner.chosen(SyncPlanner.key(lib.id, r.path), rules)) {
+                    chosen += r.size
+                    if (local[r.path]?.sha != r.sha) toCopy += r.size
+                }
+            } else {
+                for (f in lib.dirs) if (SyncPlanner.chosen(SyncPlanner.key(lib.id, f.dir), rules)) { chosen += f.bytes; toCopy += f.bytes }
+            }
+        }
+        return chosen to toCopy
+    }
+
     /** Files and bytes here that a choice would remove (copies under keys no longer chosen). */
     fun wouldRemove(rules: Map<String, Boolean>): Pair<Int, Long> {
         var n = 0
@@ -165,6 +190,7 @@ class SyncEngine(
             }
             db.setRules(rules)
             log("Folders to sync changed")
+            recount()
         }
         addScanRoots()
     }
@@ -455,7 +481,12 @@ class SyncEngine(
         for (lib in libs) {
             val steps = planFor(lib, rules) ?: continue
             val locals = db.local(lib.id).values
-            for (l in locals) if (l.phoneOnly) { phoneOnly++; phoneOnlyB += l.size } else { synced++; syncedB += l.size }
+            val decided = steps.filterIsInstance<Step.Decide>().mapTo(HashSet()) { it.path }   // waiting for a decision: not in sync
+            for (l in locals) when {
+                l.path in decided -> Unit
+                l.phoneOnly -> { phoneOnly++; phoneOnlyB += l.size }
+                else -> { synced++; syncedB += l.size }
+            }
             for (s in steps) when (s) {
                 is Step.Download -> { waiting++; waitingB += s.remote.size }
                 is Step.Decide -> decisions += Decision(lib.id, lib.name, s.kind, s.path, s.disk?.size ?: s.local?.size ?: s.remote?.size ?: 0,
@@ -568,7 +599,7 @@ class SyncEngine(
                     val r = api.delete(libId, items)
                     for ((p, id) in r.trashed) { trashed += id; db.dropLocal(libId, p); db.dropRemote(libId, p) }
                     if (r.refused.isNotEmpty()) err = refusal(r.refused)
-                    log("Deleted ${r.trashed.size} on the PC")
+                    log("Deleted ${r.trashed.size} ${if (r.trashed.size == 1) "file" else "files"} on the PC")
                 } catch (e: SyncApi.HttpError) { err = e.message } catch (e: IOException) { err = "Can't reach ${conf.serverName.ifBlank { "the PC" }}." }
             }
             recount()
@@ -589,10 +620,15 @@ class SyncEngine(
     }
 
     private fun offerUndo(message: String, trashIds: List<Long>) {
-        _undo.tryEmit(Undo(message) {
+        offer(Undo(message) {
             withContext(Dispatchers.IO) { for (id in trashIds) runCatching { api.restore(id) } }
             kick()
         })
+    }
+
+    private fun offer(u: Undo) {
+        lastUndo = u
+        _undo.tryEmit(u)
     }
 
     /** Runs a decision; answers a problem in plain words, or null. */
@@ -683,11 +719,11 @@ class SyncEngine(
         }
         scanner.request()
         if (trashed.isNotEmpty()) offerUndo("Deleted from the phone and the PC", trashed)
-        else if (excluded.isNotEmpty()) _undo.tryEmit(Undo("Removed from this phone") {
+        else if (excluded.isNotEmpty()) offer(Undo("Removed from this phone") {
             withContext(Dispatchers.IO) { mutex.withLock { db.setRules(db.rules() - excluded.toSet()) } }
             kick()
         })
-        log("Deleted $count files here" + if (alsoPc) ", ${trashed.size} on the PC" else "")
+        log("Deleted $count ${if (count == 1) "file" else "files"} here" + if (alsoPc) ", ${trashed.size} on the PC" else "")
         err
     }
 

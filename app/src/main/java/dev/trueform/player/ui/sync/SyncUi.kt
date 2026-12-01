@@ -105,12 +105,14 @@ private fun ago(ms: Long): String {
     }
 }
 
-/** "Internal storage › Music" for a phone folder. */
+/** "Internal storage › Music" for a phone folder; [short]: without the phone's own storage ("Music", "SD card › Music"). */
 @Composable
-private fun pretty(path: String): String {
+private fun pretty(path: String, short: Boolean = false): String {
     val ctx = LocalContext.current
     val vol = remember(path) { dev.trueform.player.library.StorageRoots.volumes(ctx).filter { path == it.path || path.startsWith(it.path + "/") }.maxByOrNull { it.path.length } }
-    return if (vol == null) path else (listOf(vol.label) + path.removePrefix(vol.path).trim('/').split('/').filter { it.isNotEmpty() }).joinToString(" › ")
+    if (vol == null) return path
+    val parts = path.removePrefix(vol.path).trim('/').split('/').filter { it.isNotEmpty() }
+    return (if (short && vol.primary && parts.isNotEmpty()) parts else listOf(vol.label) + parts).joinToString(" › ")
 }
 
 private enum class Tone { GOOD, BUSY, WAIT, BAD }
@@ -527,17 +529,17 @@ fun SyncFoldersScreen(actions: UiActions) {
                 }
                 LazyColumn(Modifier.weight(1f)) {
                     items(rows, key = { it.key.ifEmpty { "*" } }) { r -> PickRow(r, rules, r.key in expanded,
-                        folderLabel = r.library?.let { lib -> folders[lib.id] }?.let { pretty(it) },
+                        folderLabel = r.library?.let { lib -> folders[lib.id] }?.let { pretty(it, short = true) },
                         onToggle = { rules = SyncPlanner.toggle(r.key, rules) },
                         onExpand = { if (r.key in expanded) expanded.remove(r.key) else expanded.add(r.key) },
                         onFolder = { r.library?.let { choosing = it } }) }
                 }
                 // what the choice weighs against the phone's room
-                val chosenBytes = l.sumOf { lib -> trees.getValue(lib.id).own.entries.sumOf { (dir, b) ->
-                    if (SyncPlanner.chosen(SyncPlanner.key(lib.id, dir), rules)) b else 0L } }
+                var weight by remember { mutableStateOf(0L to 0L) }
+                LaunchedEffect(rules, l) { weight = withContext(Dispatchers.IO) { g.sync.weigh(rules, l) } }
+                val (chosenBytes, toCopy) = weight
                 val free = remember { runCatching { StatFs(Environment.getExternalStorageDirectory().path).availableBytes }.getOrDefault(0L) }
                 val here = s.syncedBytes
-                val toCopy = (chosenBytes - here).coerceAtLeast(0)
                 Column(Modifier.fillMaxWidth().background(c.surface1).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -552,7 +554,7 @@ fun SyncFoldersScreen(actions: UiActions) {
                         if (rest > 0) Spacer(Modifier.weight(rest.toFloat() / room))
                     }
                     T(if (toCopy > free) "That's ${human(toCopy - free)} more than this phone has free. Untick something."
-                        else "On the phone ${human(here)} · to copy ${human(toCopy)} · free after ${human(free - toCopy)}",
+                        else "On the phone ${human(here)} · ${if (toCopy == 0L) "nothing to copy" else "to copy ${human(toCopy)}"} · free after ${human(free - toCopy)}",
                         Tf.type.caption, if (toCopy > free) c.danger else c.textSecondary, maxLines = 2)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         PillButton(if (saving) "Saving…" else "Save", null, primary = true) {
@@ -627,14 +629,14 @@ private fun PickRow(r: PickItem, rules: Map<String, Boolean>, open: Boolean, fol
             Column(Modifier.weight(1f)) {
                 T(r.name, Tf.type.rowTitle.copy(fontSize = 15.sp, fontWeight = if (top || r.library != null) FontWeight.SemiBold else FontWeight.Medium),
                     if (st == 0 && !top) c.textSecondary else c.text)
-                if (r.library != null) T(folderLabel?.let { "On this phone: $it" } ?: r.sub ?: "", Tf.type.caption, c.textSecondary)
+                if (r.library != null) T(folderLabel?.let { "Phone folder: $it" } ?: r.sub ?: "", Tf.type.caption, c.textSecondary)
             }
             T(human(r.bytes), Tf.type.caption.copy(fontFeatureSettings = "tnum"), c.textSecondary)
             if (r.library != null && folderLabel != null) IconBtn(TfIcons.Edit, "Phone folder for ${r.name}", size = 40.dp, iconSize = 18.dp,
                 tint = c.textSecondary, onClick = onFolder)
             if (r.expandable) IconBtn(if (open) TfIcons.ExpandMore else TfIcons.ChevronRight, if (open) "Collapse" else "Expand", size = 44.dp,
                 tint = c.textSecondary, onClick = onExpand)
-            else if (!top) Spacer(Modifier.width(44.dp))
+            else Spacer(Modifier.width(44.dp))   // sizes line up with the rows that open
         }
         if (top) Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline))
     }
@@ -757,7 +759,8 @@ fun SyncReviewScreen(actions: UiActions) {
     deleting?.let { ds ->
         ArmedSheet("Delete ${songs(ds.size)} on your PC too?",
             "${ds.first().libraryName} › ${SyncPlanner.parentOf(ds.first().path).replace("/", " › ").ifEmpty { "(top folder)" }}. " +
-                "They're already gone from this phone. On the PC they go to Cloudform's Trash for 30 days, and you can undo it right after.",
+                (if (ds.size == 1) "It's already gone from this phone. On the PC it goes" else "They're already gone from this phone. On the PC they go") +
+                " to Cloudform's Trash for 30 days, and you can undo it right after.",
             "Delete on PC", onDismiss = { deleting = null }) {
             deleting = null
             act { g.sync.deleteOnPc(ds) }

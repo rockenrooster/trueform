@@ -126,10 +126,12 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(start = if (folderId != null) 4.dp else 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (folderId != null) IconBtn(TfIcons.Back, "Up one folder") { actions.back() }
-                T(title, Tf.type.title, modifier = Modifier.weight(1f, fill = false).padding(start = if (folderId != null) 4.dp else 0.dp, end = 8.dp))
-                UpdatePill(actions)
-                dev.trueform.player.ui.sync.SyncPill(actions)
-                Spacer(Modifier.weight(1f))
+                // the title takes what it needs of the space the icons leave, the pills follow it
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    T(title, Tf.type.title, modifier = Modifier.weight(1f, fill = false).padding(start = if (folderId != null) 4.dp else 0.dp, end = 2.dp))
+                    UpdatePill(actions)
+                    dev.trueform.player.ui.sync.SyncPill(actions)
+                }
                 IconBtn(TfIcons.Search, "Search") { actions.open(Dest.Search) }
                 CastButton(actions)
                 IconBtn(TfIcons.Settings, "Settings") { actions.open(Dest.Settings()) }
