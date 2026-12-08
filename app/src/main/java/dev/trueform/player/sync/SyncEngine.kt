@@ -90,6 +90,7 @@ class SyncEngine(
     val pendingLink = MutableStateFlow<String?>(null)
 
     @Volatile private var removalsApproved = false
+    @Volatile private var lastStart = 0L
     private var pcTotals: Pair<Long, Long> = 0L to 0L
     private val skipped = HashSet<String>()   // names Android can't hold, logged once per process
 
@@ -289,6 +290,7 @@ class SyncEngine(
     suspend fun runSync(stopped: () -> Boolean = { false }) = withContext(Dispatchers.IO) {
         if (!conf.paired) return@withContext
         mutex.withLock {
+            lastStart = System.currentTimeMillis()
             _state.update { it.copy(running = true, doing = "Checking for changes", progress = null, problem = null, problemText = "") }
             var changedFiles = 0
             try {
@@ -730,6 +732,16 @@ class SyncEngine(
 
     /** A run soon, on the app's scope (decisions that need the PC's copies, Undo). */
     fun kick() { scope.launch { runSync() } }
+
+    /**
+     * Trueform came to the front (plan 6.4): a check right away, unless one started in the last two minutes. On mobile
+     * data with "Use mobile data" off it waits for Wi-Fi, as a job.
+     */
+    fun checkOnOpen() = scope.launch(Dispatchers.IO) {
+        if (!settings[S.syncAuto] || !conf.paired || _state.value.running || System.currentTimeMillis() - lastStart < 2 * 60_000) return@launch
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        if (cm.isActiveNetworkMetered && !settings[S.syncMobileData]) SyncJob.soon(context, settings) else runSync()
+    }
 
     // --- deleting from Trueform's menus ----------------------------------------------------------------------------------
 

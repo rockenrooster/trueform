@@ -638,3 +638,15 @@ Plan: `docs/plan/12-sync.md` (the owner's answers in its section 12). The PC sid
   nothing); on the emulator, in the debug and the R8 staging builds, the button asks for the camera, the preview shows
   its picture inside the rounded frame and the reader gets its frames (640 × 480, about 30 a second). Not checked: a
   real code read through a camera (the emulator's cameras can't be pointed at one headless), the owner's phone.
+
+## Follow-up — a sync check whenever Trueform comes to the front (2026-12-08)
+
+- **"A quick check each time you open Trueform? Doesn't seem to be the case in practice"** (the owner). Right: the check
+  sat in `MainActivity.onCreate`, so it ran only when the app started from scratch, which a music player that stays in
+  memory rarely does, and then only as a JobScheduler job Android may put off. Now `onStart` calls
+  `SyncEngine.checkOnOpen()`: with "Sync automatically" on, a check right away in the app, at most one every 2 minutes;
+  on mobile data with "Use mobile data" off, the job that waits for Wi-Fi as before. Plan 6.4 says so.
+- Checked on the emulator (a read-only `Trueform_API35` on port 5590: another session had the AVD) against a local
+  Cloudform: opened again within 2 minutes, no check; back in front after 2 minutes from the home screen, a check;
+  started from scratch, a check.
+

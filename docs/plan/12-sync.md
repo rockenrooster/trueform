@@ -184,7 +184,9 @@ Send to PC uses Cloudform's chunked upload: 8 MiB chunks, resumable, the PC chec
 ### 6.4 When it runs
 
 - A periodic job, every 2 hours by default (setting: 15 minutes to a day), on an unmetered network unless "Use
-  mobile data" is on, optionally only while charging; and at app start.
+  mobile data" is on, optionally only while charging.
+- Whenever Trueform comes to the front, not only when it starts from scratch: a check right away, at most one every
+  2 minutes, on Wi-Fi (or mobile data when allowed); on mobile data otherwise, a job that waits for Wi-Fi.
 - "Sync now": a user-initiated data-transfer job on Android 14 and later (no time limit, a progress notification).
   On older Android it is a normal job, which Android stops after about 10 minutes; the next run continues where it
   stopped (downloads resume).

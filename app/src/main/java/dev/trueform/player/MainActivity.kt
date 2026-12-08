@@ -68,13 +68,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (hasAudioPermission(this) && !needsSetup && g.settings[S.scanOnStart]) g.scanner.request()
-        // Music sync (docs/plan/12-sync.md 6.4): the periodic job follows the settings; a quick run at app start.
+        // Music sync (docs/plan/12-sync.md 6.4): the periodic job follows the settings; a check whenever the app comes to the
+        // front is in onStart.
         lifecycleScope.launch {
-            val paired = withContext(Dispatchers.IO) { g.sync.conf.paired }
-            if (paired) {
-                g.sync.refresh()
-                if (g.settings[S.syncAuto]) dev.trueform.player.sync.SyncJob.soon(this@MainActivity, g.settings)
-            }
+            g.sync.refresh()
             g.settings.version.collect {
                 val p = withContext(Dispatchers.IO) { g.sync.conf.paired }
                 dev.trueform.player.sync.SyncJob.schedule(this@MainActivity, g.settings, p)
@@ -91,6 +88,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         g.controller()   // binds the playback service: the session and its notification exist while we may play
+        g.sync.checkOnOpen()   // music sync: back in front, a check (not only when the app starts from scratch)
     }
 
     override fun onResume() {
