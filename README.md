@@ -1,4 +1,4 @@
-# Trueform Music Player
+# TrueForm Music Player
 
 A hi-fi music player for Android, built around your folders.
 
@@ -46,5 +46,5 @@ releases and the updater; `docs/plan/` holds the design; `docs/PROGRESS.md` what
 
 ## Licenses
 
-Trueform uses FFmpeg under the LGPL 2.1 or later, AndroidX/Media3 (Apache 2.0), the Google Cast framework, the Inter
+TrueForm uses FFmpeg under the LGPL 2.1 or later, AndroidX/Media3 (Apache 2.0), the Google Cast framework, the Inter
 typeface (OFL) and Material Symbols (Apache 2.0). Details and the FFmpeg rebuild recipe: [docs/LICENSES.md](docs/LICENSES.md).

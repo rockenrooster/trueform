@@ -1,4 +1,4 @@
-# M5 — The Trueform seekbar
+# M5 — The TrueForm seekbar
 
 Goal: the seek bar on the player is the track's waveform. Bar height is loudness, bar colour is the balance of
 bass, mids and treble, the played part is bright and the rest is dim, so the listener sees what is coming. It is

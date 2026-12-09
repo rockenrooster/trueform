@@ -111,7 +111,7 @@ class SyncEngine(
     }
 
     suspend fun pair(link: String, deviceName: String, version: String, versionCode: Long) = withContext(Dispatchers.IO) {
-        val (server, code) = parseLink(link) ?: throw IOException("That isn't a Trueform pairing link. It starts with trueform://pair")
+        val (server, code) = parseLink(link) ?: throw IOException("That isn't a TrueForm pairing link. It starts with trueform://pair")
         val p = api.pair(server, code, deviceName, version, versionCode)
         mutex.withLock {
             db.clearAll()
@@ -222,7 +222,7 @@ class SyncEngine(
         addScanRoots()
     }
 
-    /** Each phone folder is one of Trueform's music folders. */
+    /** Each phone folder is one of TrueForm's music folders. */
     private fun addScanRoots() {
         val roots = library.scanRoots()
         val add = db.libraries().map { it.folder.trimEnd('/') }.filter { !LibraryRepo.included(it, roots) }
@@ -295,7 +295,7 @@ class SyncEngine(
             var changedFiles = 0
             try {
                 if (android.os.Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-                    fail(Problem.NO_ACCESS, "Trueform needs All files access to keep your music in step.")
+                    fail(Problem.NO_ACCESS, "TrueForm needs All files access to keep your music in step.")
                     return@withLock
                 }
                 val pc = api.libraries()
@@ -370,7 +370,7 @@ class SyncEngine(
     }
 
     /**
-     * The other Trueform app that syncs this folder, if one does: the release app and the debug build on one phone must
+     * The other TrueForm app that syncs this folder, if one does: the release app and the debug build on one phone must
      * never sync the same folder (plan section 10). The folder's `.trueform/owner` names its app; an app no longer
      * installed gives it up.
      */
@@ -392,7 +392,7 @@ class SyncEngine(
         val root = File(lib.folder)
         if (!root.isDirectory) root.mkdirs()
         foreign(root)?.let {
-            fail(Problem.OTHER, "Another Trueform app ($it) syncs ${lib.folder}. Choose another phone folder for ${lib.name} in Folders to sync.")
+            fail(Problem.OTHER, "Another TrueForm app ($it) syncs ${lib.folder}. Choose another phone folder for ${lib.name} in Folders to sync.")
             return 0
         }
         File(root, ".trueform/owner").let { f ->
@@ -734,7 +734,7 @@ class SyncEngine(
     fun kick() { scope.launch { runSync() } }
 
     /**
-     * Trueform came to the front (plan 6.4): a check right away, unless one started in the last two minutes. On mobile
+     * TrueForm came to the front (plan 6.4): a check right away, unless one started in the last two minutes. On mobile
      * data with "Use mobile data" off it waits for Wi-Fi, as a job.
      */
     fun checkOnOpen() = scope.launch(Dispatchers.IO) {
@@ -743,7 +743,7 @@ class SyncEngine(
         if (cm.isActiveNetworkMetered && !settings[S.syncMobileData]) SyncJob.soon(context, settings) else runSync()
     }
 
-    // --- deleting from Trueform's menus ----------------------------------------------------------------------------------
+    // --- deleting from TrueForm's menus ----------------------------------------------------------------------------------
 
     /** Where a file or folder of the phone sits in sync: its library and relative path, or null outside every sync folder. */
     fun locate(path: String): Pair<SyncDb.Lib, String>? = db.libraries().firstNotNullOfOrNull { l ->

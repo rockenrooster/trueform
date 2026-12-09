@@ -19,7 +19,7 @@ object Logs {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             runCatching {
-                crashFile(context).writeText("Trueform crashed on thread ${thread.name} at ${java.util.Date()}\n\n" +
+                crashFile(context).writeText("TrueForm crashed on thread ${thread.name} at ${java.util.Date()}\n\n" +
                     android.util.Log.getStackTraceString(e) + "\n\nState: " + runCatching(state).getOrDefault("?"))
             }
             previous?.uncaughtException(thread, e)
@@ -32,7 +32,7 @@ object Logs {
         val dir = File(context.cacheDir, "logs").apply { mkdirs() }
         val out = File(dir, "trueform-logs.txt")
         out.bufferedWriter().use { w ->
-            w.write("Trueform logs\n\n")
+            w.write("TrueForm logs\n\n")
             crashFile(context).takeIf { it.exists() }?.let { w.write(it.readText()); w.write("\n\n") }
             File(context.filesDir, "cast.log").takeIf { it.exists() }?.let { w.write("Cast log:\n"); w.write(it.readText()) }
         }

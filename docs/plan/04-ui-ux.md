@@ -13,7 +13,7 @@ every interactive element.
 
 - The interface is near-black glass. Colour comes from the album art and from one warm accent (amber), so the
   music's own artwork is the brightest thing on screen.
-- One element is allowed to be loud: the **Trueform seekbar**, the frequency-coloured waveform. Nothing else on the
+- One element is allowed to be loud: the **TrueForm seekbar**, the frequency-coloured waveform. Nothing else on the
   player screen competes with it.
 - Chrome is flat. Depth comes from three surface tones and hairline outlines, not from shadows. The only glow is
   under the artwork.
@@ -182,7 +182,7 @@ is its own progress bar. Tap or swipe up: expand. Swipe sideways: next or previo
 │ AC/DC · Back in Black                    │  tap: go to artist / album
 │ ⟨FLAC 24/96⟩ ⟨→ WH-1000XM5⟩ ⟨EQ Rock⟩ ●  │  format · output · EQ · limiter dot
 │                                          │
-│ ▂▃▅▇█▇▅▃▂▁▂▃▅▇██▇▅┃▃▂▁▁▂▃▅▇█▇▅▃▂▁▂▃▅▇   │  Trueform seekbar, 88 dp
+│ ▂▃▅▇█▇▅▃▂▁▂▃▅▇██▇▅┃▃▂▁▁▂▃▅▇█▇▅▃▂▁▂▃▅▇   │  TrueForm seekbar, 88 dp
 │ 1:42                              −3:30  │  tap right time: remaining ↔ total
 │                                          │
 │    ⤮      ⏮      ( ▶ )      ⏭      ↻    │

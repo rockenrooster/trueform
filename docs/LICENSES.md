@@ -1,10 +1,10 @@
-# Third-party software in Trueform
+# Third-party software in TrueForm
 
 The app's Settings → Advanced → Licenses shows the same list.
 
 ## FFmpeg 8.1.3 — GNU Lesser General Public License 2.1 or later
 
-Trueform decodes audio with FFmpeg's libavformat, libavcodec, libswresample and libavutil, linked statically into
+TrueForm decodes audio with FFmpeg's libavformat, libavcodec, libswresample and libavutil, linked statically into
 `libtrueform.so`. The build is the ffmpeg.org release tarball (`ffmpeg-8.1.3.tar.xz`, SHA-256 pinned in the script),
 configured audio-only without `--enable-gpl` or `--enable-nonfree`.
 
@@ -13,7 +13,7 @@ configured audio-only without `--enable-gpl` or `--enable-nonfree`.
   `third_party/ffmpeg/BUILD_INFO.txt`.
 - **Rebuilding and relinking with a modified FFmpeg**: change or replace the FFmpeg source the script builds, run it,
   then build the app (`gradlew assembleRelease`): `app/src/main/cpp/CMakeLists.txt` links the libraries from
-  `third_party/ffmpeg`. All of Trueform's own source code is in this repository.
+  `third_party/ffmpeg`. All of TrueForm's own source code is in this repository.
 - License text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
 
 ## AndroidX (Media3, Compose, Activity, Lifecycle, AppCompat, Palette) and Kotlin coroutines — Apache License 2.0

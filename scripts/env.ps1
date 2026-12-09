@@ -1,4 +1,4 @@
-# Dot-source this from every script. Per-process environment for Trueform builds and device runs; it never changes
+# Dot-source this from every script. Per-process environment for TrueForm builds and device runs; it never changes
 # system or user settings. Rules it implements: CLAUDE.md ("Rules", "Shared phones").
 
 $ErrorActionPreference = 'Stop'
@@ -150,7 +150,7 @@ function Get-TfHomePackage {
     return ($line -split '/')[0].Trim()
 }
 
-# True when the launcher or Trueform (debug or release) is in front: nobody else is using the phone. Nothing in front
+# True when the launcher or TrueForm (debug or release) is in front: nobody else is using the phone. Nothing in front
 # (screen off, or the lock screen up) is not free: input would land on the lock screen.
 function Test-TfDeviceFree {
     param([Parameter(Mandatory)][string]$Serial)

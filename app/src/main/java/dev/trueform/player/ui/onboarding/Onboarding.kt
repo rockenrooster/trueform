@@ -69,10 +69,10 @@ fun Onboarding(requestPermission: () -> Unit, onDone: () -> Unit) {
     var granted by remember { mutableStateOf(hasAudioPermission(ctx)) }
     LifecycleResumeEffect(Unit) { granted = hasAudioPermission(ctx); onPauseOrDispose {} }
     when {
-        step == 0 -> Welcome(TfIcons.GraphicEq, "Trueform", "A music player for your own files. Your folders, played true to the recording.",
+        step == 0 -> Welcome(TfIcons.GraphicEq, "TrueForm", "A music player for your own files. Your folders, played true to the recording.",
             "Get started") { step = if (granted) 2 else 1 }
         step == 1 && !granted -> Welcome(TfIcons.Lock, "Allow access to your music",
-            "Trueform reads the audio files on this phone. Nothing leaves the phone.", "Allow access", requestPermission)
+            "TrueForm reads the audio files on this phone. Nothing leaves the phone.", "Allow access", requestPermission)
         else -> FolderPicker(onDone = onDone, onBack = null)
     }
 }

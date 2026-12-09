@@ -1,4 +1,4 @@
-// Trueform's FFmpeg reader: any supported file in, interleaved float32 stereo out, sample-accurate seeking,
+// TrueForm's FFmpeg reader: any supported file in, interleaved float32 stereo out, sample-accurate seeking,
 // gapless trimming by libavcodec (docs/plan/01-native-decoder.md). One Decoder is used by one thread only.
 #pragma once
 

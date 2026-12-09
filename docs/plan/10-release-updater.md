@@ -13,7 +13,7 @@ The model is Raveform. Read these first:
 
 Differences from Raveform, all deliberate:
 
-| Raveform | Trueform | Why |
+| Raveform | TrueForm | Why |
 |---|---|---|
 | The update pill opens the release page in a browser | The app downloads and installs the APK itself | The owner's choice |
 | `versionCode` is always 1 | `versionCode` = the build number | An update must be a higher version for the installer; local debug builds use another application id, so they never collide |
@@ -27,7 +27,7 @@ Differences from Raveform, all deliberate:
    numbers, personal data, music that is not ours (the test corpus must be synthetic tones only). Search by file
    name and by content. Device serials live in the untracked `scripts\devices.local.ps1`.
 3. `gh repo create rockenrooster/trueform --public --source . --remote origin
-   --description "Trueform Music Player: folder-based hi-fi music player for Android"`, then push `main` with
+   --description "TrueForm Music Player: folder-based hi-fi music player for Android"`, then push `main` with
    `Invoke-TfGit`.
 
 ## T2. The release key (the owner runs this)
@@ -120,7 +120,7 @@ jobs:
 
 Release contents:
 
-- tag `build-<N>` (`N` = `git rev-list --count HEAD`), title `Trueform <versionName> build <N>`, marked latest;
+- tag `build-<N>` (`N` = `git rev-list --count HEAD`), title `TrueForm <versionName> build <N>`, marked latest;
 - `trueform.apk` (so `releases/latest/download/trueform.apk` is always the newest), `trueform.apk.sha256`
   (`sha256sum` format), `trueform-symbols.zip` (the unstripped `libtrueform.so`), `mapping.txt` (R8);
 - notes: version, build, commit, build time, install instructions ("Android 10 or later, 64-bit ARM"), the signing
@@ -195,7 +195,7 @@ fake clock; the state machine with a fake HTTP layer (success, bad checksum, HTT
 
 - `docs/RELEASE_PIPELINE.md`: where, what runs when, downloading, signing, the updater, versioning, in the style
   of Raveform's.
-- `README.md`: what Trueform is, features, the install link
+- `README.md`: what TrueForm is, features, the install link
   (`https://github.com/rockenrooster/trueform/releases/latest/download/trueform.apk`), supported formats,
   screenshots, how to build (JDK 17, Android SDK, `scripts/build-ffmpeg.sh`, `gradlew assembleDebug`).
 - `docs/LICENSES.md`: FFmpeg (LGPL 2.1 or later; tag; the build script is the recipe; how to rebuild and relink),

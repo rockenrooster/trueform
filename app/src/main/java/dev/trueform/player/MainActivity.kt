@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
 
     private fun rootsMissing(): Boolean = g.library.scanRoots().isEmpty()
 
-    /** "Open with Trueform" (docs/plan/08-bluetooth-system.md T7). */
+    /** "Open with TrueForm" (docs/plan/08-bluetooth-system.md T7). */
     private fun handleOpenWith(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) { g.openWith(uri) }
-            if (!ok) android.widget.Toast.makeText(this@MainActivity, "Trueform can't open that file", android.widget.Toast.LENGTH_LONG).show()
+            if (!ok) android.widget.Toast.makeText(this@MainActivity, "TrueForm can't open that file", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 }

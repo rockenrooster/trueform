@@ -102,7 +102,7 @@ object CastUi {
     }
 
     private const val ASKED = "cast_battery_asked"
-    private const val BATTERY_TEXT = "For hours of casting with the screen off, let Trueform run without battery " +
+    private const val BATTERY_TEXT = "For hours of casting with the screen off, let TrueForm run without battery " +
         "restrictions. On OnePlus and Oppo phones, also allow background activity in the app's battery settings; on " +
         "Samsung, set the app's battery use to Unrestricted."
 }

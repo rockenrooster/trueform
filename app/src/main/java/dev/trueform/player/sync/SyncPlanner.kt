@@ -87,7 +87,7 @@ object SyncPlanner {
 
     // --- what syncs --------------------------------------------------------------------------------------------------
 
-    /** Trueform's scanner list (docs/plan/03-library-scanner.md T3); the PC uses the same one. */
+    /** TrueForm's scanner list (docs/plan/03-library-scanner.md T3); the PC uses the same one. */
     val AUDIO = setOf("mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wma", "wav", "aif", "aiff", "ape", "wv",
         "mpc", "tta", "dsf", "dff", "mka", "ac3", "dts", "amr", "mp2", "caf", "w64")
     val ART = setOf("jpg", "jpeg", "png", "webp")

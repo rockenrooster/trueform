@@ -62,7 +62,7 @@ object UpdateUi {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             T(r?.title ?: "Updates", Tf.type.title)
             if (r == null) {
-                T("Trueform is up to date.", Tf.type.body, c.textSecondary)
+                T("TrueForm is up to date.", Tf.type.body, c.textSecondary)
                 return@Column
             }
             T("%.1f MB · playback stops while the update installs".format(r.apkSize / 1e6), Tf.type.caption, c.textSecondary)
@@ -105,7 +105,7 @@ object UpdateUi {
             g.updater.checkNow()
             withContext(Dispatchers.Main) {
                 if (g.updater.state.value is UpdateState.Available) actions.sheet(SheetKind.Update)
-                else actions.sheet(SheetKind.Message("Updates", "Trueform is up to date (build ${BuildConfig.BUILD_NUMBER})."))
+                else actions.sheet(SheetKind.Message("Updates", "TrueForm is up to date (build ${BuildConfig.BUILD_NUMBER})."))
             }
         }
         return true

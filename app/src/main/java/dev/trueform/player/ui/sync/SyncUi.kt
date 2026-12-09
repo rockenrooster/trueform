@@ -285,13 +285,13 @@ fun SyncScreen(actions: UiActions) {
                     PillButton("Not now", null, primary = false) { actions.back() }
                 }
                 s.problem == Problem.NO_ACCESS -> Hero(Tone.BAD, TfIcons.Lock, "Allow All files access",
-                    "Trueform needs it to place and update music files, also the copies another app (like Syncthing) made.") {
+                    "TrueForm needs it to place and update music files, also the copies another app (like Syncthing) made.") {
                     PillButton("Allow", null, primary = true) {
                         runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}"))) }
                     }
                 }
                 s.problem == Problem.UNREACHABLE -> Hero(Tone.BAD, TfIcons.Computer, "Can't reach $server",
-                    "Last synced ${ago(s.lastSync)}. Trueform tries again by itself.") { PillButton("Try again", TfIcons.Refresh, primary = false) { syncNow() } }
+                    "Last synced ${ago(s.lastSync)}. TrueForm tries again by itself.") { PillButton("Try again", TfIcons.Refresh, primary = false) { syncNow() } }
                 s.problem == Problem.OFF -> Hero(Tone.BAD, TfIcons.Computer, "Music sync is off on $server", "${s.problemText} Your music stays on this phone meanwhile.")
                 s.problem == Problem.STORAGE -> Hero(Tone.BAD, TfIcons.Warning, "Phone storage nearly full", s.problemText) {
                     PillButton("Folders to sync", TfIcons.Folder, primary = false) { actions.open(Dest.SyncFolders) }
@@ -373,7 +373,7 @@ private fun PairScreen(actions: UiActions) {
     var handled by remember { mutableStateOf(false) }
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         scanning = ok
-        if (!ok) error = "Trueform needs the camera to read the code. Or paste the link below."
+        if (!ok) error = "TrueForm needs the camera to read the code. Or paste the link below."
     }
     fun scan() {
         error = null
@@ -392,7 +392,7 @@ private fun PairScreen(actions: UiActions) {
             actions.open(Dest.SyncFolders)
             // plan 6.4: battery managers (OnePlus's above all) stop background sync unless the app is exempt
             if (!ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName))
-                actions.sheet(SheetKind.Message("Syncing in the background", "So sync can run while the screen is off, let Trueform run " +
+                actions.sheet(SheetKind.Message("Syncing in the background", "So sync can run while the screen is off, let TrueForm run " +
                     "without battery restrictions. On OnePlus and Oppo phones, also allow background activity in the app's battery " +
                     "settings; on Samsung, set the app's battery use to Unrestricted.", "Allow") { dev.trueform.player.cast.CastUi.requestBattery(ctx) })
         } catch (e: Exception) {
@@ -409,7 +409,7 @@ private fun PairScreen(actions: UiActions) {
                 Box(Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(c.waveLow, c.waveMid, c.waveHigh))),
                     contentAlignment = Alignment.Center) { Icon(TfIcons.Refresh, null, Modifier.size(38.dp), tint = c.bg) }
                 T("Sync with your PC", Tf.type.display.copy(fontSize = 26.sp, lineHeight = 32.sp), maxLines = 2)
-                T("Your PC keeps the master copy of your music. Trueform copies the folders you choose and keeps them up to date.",
+                T("Your PC keeps the master copy of your music. TrueForm copies the folders you choose and keeps them up to date.",
                     Tf.type.body.copy(fontSize = 15.sp, lineHeight = 22.sp), c.textSecondary, maxLines = 5)
                 Promise(TfIcons.Computer, "Changes on your PC reach this phone by themselves.")
                 Promise(TfIcons.Phone, "Changes on this phone wait for your OK before they touch the PC.")
@@ -438,8 +438,8 @@ private fun PairScreen(actions: UiActions) {
                                     when {
                                         handled -> Unit
                                         g.sync.parseLink(text) != null -> { handled = true; scanning = false; pair(text) }
-                                        text.startsWith("cloudform://") -> error = "That code is for Cloudform's photo app. For Trueform, choose Settings › Music sync › Pair a phone in Cloudform."
-                                        else -> error = "That isn't a Trueform pairing code."
+                                        text.startsWith("cloudform://") -> error = "That code is for Cloudform's photo app. For TrueForm, choose Settings › Music sync › Pair a phone in Cloudform."
+                                        else -> error = "That isn't a TrueForm pairing code."
                                     }
                                 }, Modifier.fillMaxSize())
                             }
@@ -860,7 +860,7 @@ private fun Group(kind: Kind, ds: List<Decision>, open: Boolean, onOpen: () -> U
                 }
             }
         }
-        // section 2: where this account may not delete or replace on the PC, Trueform doesn't offer it
+        // section 2: where this account may not delete or replace on the PC, TrueForm doesn't offer it
         if (!pcOk && kind != Kind.ADDED) T(if (kind == Kind.DELETED) "Only an admin can delete this on the PC: another account added it."
             else "Only an admin can replace the PC's copy: another account added it.", Tf.type.caption, c.textSecondary,
             Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), maxLines = 2)

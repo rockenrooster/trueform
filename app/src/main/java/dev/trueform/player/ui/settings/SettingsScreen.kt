@@ -98,7 +98,7 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
         scope.launch {
             val msg = withContext(Dispatchers.IO) {
                 runCatching { SettingsIo.import(g, ctx.contentResolver.openInputStream(uri)!!.bufferedReader().readText()) }
-                    .fold({ "Imported $it values." }, { "That file is not a Trueform export: ${it.message}" })
+                    .fold({ "Imported $it values." }, { "That file is not a TrueForm export: ${it.message}" })
             }
             actions.sheet(SheetKind.Message("Import", msg))
         }
@@ -120,7 +120,7 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
     val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) {
             g.settings[S.resumeOnConnect] = false
-            actions.sheet(SheetKind.Message("Bluetooth", "Without the \"Nearby devices\" permission Trueform cannot see a Bluetooth device connect."))
+            actions.sheet(SheetKind.Message("Bluetooth", "Without the \"Nearby devices\" permission TrueForm cannot see a Bluetooth device connect."))
         }
     }
     val resumeOnConnect by g.settings.flow(S.resumeOnConnect).collectAsState(g.settings[S.resumeOnConnect])
@@ -334,9 +334,9 @@ object SettingsIo {
     }
 }
 
-const val LICENSES = """Trueform uses:
+const val LICENSES = """TrueForm uses:
 
-FFmpeg 8.1.3 — GNU LGPL 2.1 or later. Built from the ffmpeg.org release by scripts/build-ffmpeg.sh in the Trueform repository, which is also the recipe for rebuilding and relinking it.
+FFmpeg 8.1.3 — GNU LGPL 2.1 or later. Built from the ffmpeg.org release by scripts/build-ffmpeg.sh in the TrueForm repository, which is also the recipe for rebuilding and relinking it.
 
 AndroidX Media3, Compose, AppCompat, Palette, Kotlin coroutines — Apache License 2.0.
 

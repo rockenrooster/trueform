@@ -182,7 +182,7 @@ receiver's last reported position" and record the limit in PROGRESS.md and PLAN.
   `WifiManager.WifiLock` (`WIFI_MODE_FULL_HIGH_PERF`; harmless where it no longer has effect). Release 60 s after a
   pause and at session end. Setting "Keep the phone awake while casting", default on.
 - Battery optimisation: if `PowerManager.isIgnoringBatteryOptimizations` is false, show once, on the first cast, a
-  sheet: "For hours of casting with the screen off, let Trueform run without battery restrictions" with a button
+  sheet: "For hours of casting with the screen off, let TrueForm run without battery restrictions" with a button
   that fires `Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` for our package (permission
   `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), plus one line about the extra switch on OnePlus/Oppo and Samsung. Also
   reachable from Settings → Cast.

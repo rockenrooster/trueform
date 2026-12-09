@@ -37,7 +37,7 @@ class SyncConf(context: Context) {
 }
 
 /**
- * Cloudform's music routes (Cloudform docs/api.md, "Music sync for Trueform") over HttpURLConnection. The paired address
+ * Cloudform's music routes (Cloudform docs/api.md, "Music sync for TrueForm") over HttpURLConnection. The paired address
  * first, then the others the PC lists (home network, public HTTPS), as Cloudform's own app does.
  */
 class SyncApi(private val conf: SyncConf, private val userAgent: String) {
@@ -119,7 +119,7 @@ class SyncApi(private val conf: SyncConf, private val userAgent: String) {
 
     // --- pairing -------------------------------------------------------------------------------------------------------
 
-    /** Pairs with the code from Cloudform's "Pair a phone → Trueform" (a `trueform://pair` link). */
+    /** Pairs with the code from Cloudform's "Pair a phone → TrueForm" (a `trueform://pair` link). */
     fun pair(server: String, code: String, name: String, version: String, versionCode: Long): Paired {
         val info = JSONObject(send(server, "GET", "/info", null, null))
         if (!info.optBoolean("music_sync")) throw HttpError(404, "music_sync_off",

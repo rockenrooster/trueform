@@ -163,7 +163,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo,
                                       params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(LibraryResult.ofItem(tree.node(LibraryTree.ROOT, "Trueform"), params))
+            Futures.immediateFuture(LibraryResult.ofItem(tree.node(LibraryTree.ROOT, "TrueForm"), params))
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo,
                                mediaId: String): ListenableFuture<LibraryResult<MediaItem>> {
@@ -227,7 +227,7 @@ class LibraryTree(private val context: android.content.Context, private val libr
     fun trackItem(t: Track, ctx: String): MediaItem = QueueController.mediaItem(context, t, "track:${t.id}@$ctx")
 
     fun item(id: String): MediaItem? = when {
-        id == ROOT -> node(ROOT, "Trueform")
+        id == ROOT -> node(ROOT, "TrueForm")
         id.startsWith("track:") -> id.substringAfter("track:").substringBefore("@").toLongOrNull()?.let { library.track(it) }
             ?.let { trackItem(it, id.substringAfter("@", "")) }
         else -> children(ROOT).firstOrNull { it.mediaId == id } ?: node(id, id)

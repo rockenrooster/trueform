@@ -74,7 +74,7 @@ class AppGraph(val app: Application) {
     val sync by lazy {
         val conf = dev.trueform.player.sync.SyncConf(app)
         dev.trueform.player.sync.SyncEngine(app, dev.trueform.player.sync.SyncDb(app), conf,
-            dev.trueform.player.sync.SyncApi(conf, "Trueform/${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER})"),
+            dev.trueform.player.sync.SyncApi(conf, "TrueForm/${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER})"),
             library, scanner, settings, io)
     }
 
@@ -181,7 +181,7 @@ class AppGraph(val app: Application) {
     }
 
     /**
-     * "Open with Trueform" (docs/plan/08-bluetooth-system.md T7): a file the library knows plays with its folder as
+     * "Open with TrueForm" (docs/plan/08-bluetooth-system.md T7): a file the library knows plays with its folder as
      * the queue; another readable file is added on its own. Content without a readable path is refused (IO thread).
      */
     suspend fun openWith(uri: android.net.Uri): Boolean {

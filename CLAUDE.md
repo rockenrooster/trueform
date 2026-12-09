@@ -1,4 +1,4 @@
-# Trueform Music Player — notes for Claude sessions
+# TrueForm Music Player — notes for Claude sessions
 
 Android music player (Kotlin, Compose, Media3, FFmpeg). Status: implemented through M12 (music sync; its last step, the move off Syncthing, needs the owner); `docs/PROGRESS.md` says what was verified and what was not. Scripted soaks: 15 minutes at most (the owner).
 
@@ -8,6 +8,8 @@ records what was built, measured and decided.
 
 ## Rules
 
+- The name is written **TrueForm** (the owner, 2026-12-09). Code names, the package `dev.trueform.player`, the
+  `trueform://` scheme, the folder, the repository and the AVD `Trueform_API35` keep their spelling.
 - Small, focused changes; no unrelated edits; no destructive git commands unless asked. Commit at working
   checkpoints.
 - **Push only when the owner asks.** The repository is public and a push to `main` publishes a release.

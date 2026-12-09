@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Seven rounded bars forming a symmetric waveform, coral (bass) to gold (mids) to ice (treble): the colours of the
-     Trueform seekbar (docs/plan/04-ui-ux.md, Icons). Inside the 66 dp safe zone of the 108 dp canvas. -->
+     TrueForm seekbar (docs/plan/04-ui-ux.md, Icons). Inside the 66 dp safe zone of the 108 dp canvas. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">

@@ -22,7 +22,7 @@ class UpdaterTest {
     // Shaped like GitHub's GET /repos/{owner}/{repo}/releases/latest (fields the updater reads, plus some it ignores)
     private val latest = """
         {"url":"https://api.github.com/repos/rockenrooster/trueform/releases/1","html_url":"https://github.com/rockenrooster/trueform/releases/tag/build-42",
-         "id":1,"tag_name":"build-42","target_commitish":"abc","name":"Trueform 0.1.0 build 42","draft":false,"prerelease":false,
+         "id":1,"tag_name":"build-42","target_commitish":"abc","name":"TrueForm 0.1.0 build 42","draft":false,"prerelease":false,
          "created_at":"2026-11-20T12:00:00Z","published_at":"2026-11-20T12:05:00Z",
          "assets":[
           {"name":"trueform.apk","content_type":"application/vnd.android.package-archive","size":5,
@@ -30,7 +30,7 @@ class UpdaterTest {
           {"name":"trueform.apk.sha256","size":79,
            "browser_download_url":"https://github.com/rockenrooster/trueform/releases/download/build-42/trueform.apk.sha256"},
           {"name":"trueform-symbols.zip","size":1000,"browser_download_url":"https://example.invalid/s.zip"}],
-         "body":"Trueform 0.1.0, build 42.\n\n**Changes:**\n- Faster scans (abc1234)"}
+         "body":"TrueForm 0.1.0, build 42.\n\n**Changes:**\n- Faster scans (abc1234)"}
     """.trimIndent()
 
     private val apkBytes = "hello".toByteArray()
@@ -59,7 +59,7 @@ class UpdaterTest {
     fun parsing() {
         val r = Updater.parseRelease(latest)!!
         assertEquals(42, r.build)
-        assertEquals("Trueform 0.1.0 build 42", r.title)
+        assertEquals("TrueForm 0.1.0 build 42", r.title)
         assertEquals(5L, r.apkSize)
         assertTrue(r.apkUrl.endsWith("/build-42/trueform.apk"))
         assertTrue(r.shaUrl!!.endsWith("trueform.apk.sha256"))

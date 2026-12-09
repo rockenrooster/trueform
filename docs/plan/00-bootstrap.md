@@ -41,7 +41,7 @@ Reference projects on this PC (read, do not edit):
      `versionCode = if (buildNumber > 0) buildNumber else 1`, `versionName = "0.1.0"`.
      `buildConfigField("int", "BUILD_NUMBER", "$buildNumber")`,
      `buildConfigField("String", "REPO", "\"rockenrooster/trueform\"")`. Enable `buildFeatures.buildConfig`.
-   - `debug`: `applicationIdSuffix = ".debug"`, `versionNameSuffix = "-debug"`, label override `Trueform Debug`.
+   - `debug`: `applicationIdSuffix = ".debug"`, `versionNameSuffix = "-debug"`, label override `TrueForm Debug`.
    - `release`: `isMinifyEnabled = true`, `isShrinkResources = true`, `proguard-android-optimize.txt` plus
      `proguard-rules.pro`; signing from the environment exactly as Raveform's `android/app/build.gradle` does
      (`TF_KEYSTORE`, `TF_KEYSTORE_PASSWORD`, `TF_KEY_ALIAS`, `TF_KEY_PASSWORD`; debug key when `TF_KEYSTORE` is
@@ -59,7 +59,7 @@ Reference projects on this PC (read, do not edit):
    milestones).
 2. `MainActivity : ComponentActivity`, edge to edge, one composable showing the name and
    `BuildConfig.BUILD_NUMBER`.
-3. Manifest: `android:label="Trueform"`, a temporary adaptive icon (the final icon is M4), theme
+3. Manifest: `android:label="TrueForm"`, a temporary adaptive icon (the final icon is M4), theme
    `Theme.AppCompat.DayNight.NoActionBar` parent (MediaRouter's dialogs need an AppCompat theme in M7; using it from
    the start avoids a later theme change), `android:requestLegacyExternalStorage="true"` (only API 29 reads it).
 4. `proguard-rules.pro`: empty apart from the keep-attributes line; M1 adds the JNI rule.

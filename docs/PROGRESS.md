@@ -1,4 +1,4 @@
-# Trueform — progress
+# TrueForm — progress
 
 What was built, measured and decided, milestone by milestone (docs/plan/). Newest last. "Not verified" means not run.
 
@@ -132,7 +132,7 @@ without the owner. The soak protocol (07-chromecast.md, tests 1–5) is ready to
 Built: shuffle and repeat as session command buttons (shown in the notification, the lock screen and on cars), the
 library tree for Bluetooth browsing and Android Auto, the artwork provider, per-output EQ through `OutputRoutes` (the
 EQ state is kept per route key in `eq.json` rather than an `output_profiles` table), audio focus settings ("Resume after
-an interruption" off pauses for good on a transient focus loss), the sleep timer, "Open with Trueform" for files with a
+an interruption" off pauses for good on a transient focus loss), the sleep timer, "Open with TrueForm" for files with a
 readable path, and "Resume when a Bluetooth device connects": a manifest receiver for `ACL_CONNECTED` and the A2DP
 connection broadcast, enabled only while the setting is on, resuming only after a pause caused by the output going away
 (within 30 minutes) and only once a Bluetooth audio output exists. Settings asks for `BLUETOOTH_CONNECT` when the
@@ -151,7 +151,7 @@ Android 14+ foreground start after the broadcast), Android Auto (an app from out
 with "Unknown sources" on in Android Auto's developer settings), a phone call interrupting playback, two hours on
 Bluetooth.
 
-"Open with Trueform" for `content:` URIs without a file path (some mail and chat apps) is not built: those show "Trueform
+"Open with TrueForm" for `content:` URIs without a file path (some mail and chat apps) is not built: those show "TrueForm
 can't open that file". Files from file managers and downloads play, with their folder as the queue when they are in the
 library.
 
@@ -196,7 +196,7 @@ library and settings; `scripts/test.ps1` now keeps the APKs installed. A test ru
     themselves; nobody but the test phone has them).
   - build 2 → build 4 as an update (`adb install -r`): queue, position and the "Bass boost" EQ were intact;
   - build 4 → build 5 in the app: the pill, the sheet, the download and all checks, then Android's "Install unknown
-    apps" page for Trueform opened as designed. That switch is a security setting, so it was left for the owner:
+    apps" page for TrueForm opened as designed. That switch is a security setting, so it was left for the owner:
     switch it on once, go back, tap Install, confirm Android's prompt. **The last step (Android's own confirmation and
     the restart into build 5) is not verified.** Data survival across an update was checked with build 2 → 4 above.
   - The sheet's "View on GitHub" sat under the navigation bar when the notes were long: the actions now share one
@@ -292,9 +292,9 @@ Release build 13 (R8, native EQ, "Bass boost", screen off, 90 s after a minute o
 the Moto (release before the native cascade and the limiter shortcut: 7.6 %). Under the 3 % budget only without EQ.
 
 Shared-phone slip (2026-11-20 16:46): during that last measurement another session's app (`dev.glowtide.game.dev`)
-was in front on the Moto; the script printed the foreground but did not stop, launched Trueform, pressed Home and
+was in front on the Moto; the script printed the foreground but did not stop, launched TrueForm, pressed Home and
 turned the screen off for about three minutes. No lock was held by the other session. Scripts that send input must
-stop when the foreground is neither the launcher nor Trueform (`Test-TfDeviceFree`), not only print it.
+stop when the foreground is neither the launcher nor TrueForm (`Test-TfDeviceFree`), not only print it.
 
 ## Follow-up — the owner's hands-on testing on the 12R (2026-11-20, evening)
 
@@ -389,7 +389,7 @@ Owner reports and what changed:
 - Slips this session: the first staging build lacked the debug receiver (its source folder was added to the wrong
   source set), so the first debug command crashed the app; the weather app that had been behind it came to the
   front, the script stopped, and its clean-up pressed Home over that app. The clean-up now presses Home only out of
-  Trueform, and the build was fixed (the receiver is checked in the APK).
+  TrueForm, and the build was fixed (the receiver is checked in the APK).
 - A seek while paused is now saved (a restored position was lost when the app was closed right after).
 - Library scroll, staging, traced (`atrace`, 8 flings, 722 tracks, playing): 11.3 % janky frames this run; only 3
   frames were slow on the UI thread; the misses are "slow issue draw commands" and GPU time (GPU median 2 ms, 90th
@@ -583,23 +583,23 @@ Left open after this session (21–22 November):
 
 Plan: `docs/plan/12-sync.md` (the owner's answers in its section 12). The PC side was built on Cloudform's branch
 `music-sync` and merged into its `main` on 1 December (`d1451b4`, after its build, unit tests, `e2e-smoke.sh`,
-`e2e-music.sh` and svelte-check passed on the merge); both repositories pushed the same day (Trueform `974c51b`).
+`e2e-music.sh` and svelte-check passed on the merge); both repositories pushed the same day (TrueForm `974c51b`).
 
 - **Cloudform (S1).** Settings → Music sync, off by default (off, every music route answers 404 `music_sync_off`).
   Music libraries (kind `music`) stay out of Photos, the photo scanner, backups and groups. A music index in the cache
   database (audio, and artwork in folders that hold audio) with SHA-256 and a change feed (sequence numbers,
-  tombstones, `cache_id`), fed by the folder watcher and a checksum worker. Trueform phones (devices with
+  tombstones, `cache_id`), fed by the folder watcher and a checksum worker. TrueForm phones (devices with
   `app = trueform`) may call only `/music/*`, `/device/me` and `/trash*`. Uploads never overwrite, except a replace
   that names the PC copy's checksum; deletes and replaces go to the Trash, only while the PC copy is unchanged, and only
   where the account may (an admin any file, another account what its phones sent; the feed's `deletable` tells the
   phone). An alert per delete batch; a file restored from the Trash is published at once. Web: Settings → Music sync
   (the switch, music folders and who may sync each, phones and their status, pairing by QR code).
-- **Trueform (S2, S3).** `sync/`: `SyncPlanner` (pure, JVM-tested), `SyncDb` (its own `sync.db`), `SyncApi`
+- **TrueForm (S2, S3).** `sync/`: `SyncPlanner` (pure, JVM-tested), `SyncDb` (its own `sync.db`), `SyncApi`
   (`HttpURLConnection`), `SyncEngine`, `SyncJob` (JobScheduler: periodic, "Sync now" as a user-initiated job on
   Android 14+, a quick run at app start). `ui/sync/`: the library's review pill and sync line, Sync, Pair (also from a
   `trueform://pair` link), Folders to sync, Review, the Delete sheet in the song and folder menus; Settings → Sync. No
   new dependencies.
-- **Decided:** sync state in `sync.db`, not `library.db` (whose `onUpgrade` drops every table). Pairing a Trueform
+- **Decided:** sync state in `sync.db`, not `library.db` (whose `onUpgrade` drops every table). Pairing a TrueForm
   phone lives on Cloudform's Music sync page, not as a "Which app?" question under Devices. Music libraries can't be in
   groups. `.trueform/owner` holds only the app's package; an app no longer installed gives the folder up. No
   `If-Range`: a download resumed after a change on the PC fails the checksum and is fetched whole next run, and
@@ -610,10 +610,10 @@ Plan: `docs/plan/12-sync.md` (the owner's answers in its section 12). The PC sid
   still to copy (Save could be refused for room the phone didn't need) and didn't tick them; a library new on the PC
   never synced under "Everything"; the folder-owner marker and the battery prompt at pairing were missing.
 - **Verified.** Cloudform: `cargo test -p cf-server` 44 passed; `scripts/e2e-music.sh` 18 checks passed; svelte-check
-  0 errors; the Music sync page and its pairing dialog looked at in headless Edge. Trueform: 56 JVM tests passed;
+  0 errors; the Music sync page and its pairing dialog looked at in headless Edge. TrueForm: 56 JVM tests passed;
   `scripts/sync-emulator.sh` 21 steps passed on `Trueform_API35` (x86_64, the arm64 app under translation) against
   `cloudform.exe serve`: Syncthing's copies adopted; every Review choice; PC adds, edits, renames (moved, not copied
-  again) and deletes; delete on the PC and Undo; Trueform's Delete both ways; 12 removals held for one OK; a library
+  again) and deletes; delete on the PC and Undo; TrueForm's Delete both ways; 12 removals held for one OK; a library
   new on the PC; one library offline while the other synced; 2,000 files copied in 71 s and, unticked, removed in
   20 s; a run killed mid-download went on from 26 MB; with Wi-Fi off the periodic job waited for an unmetered network;
   a family account refused on others' files and deleting its own. On screen (emulator): a `trueform://pair` link,
@@ -625,13 +625,13 @@ Plan: `docs/plan/12-sync.md` (the owner's answers in its section 12). The PC sid
   Syncthing (S4, plan section 8); the installed Cloudform service; plain HTTP over the home network; a folder refused
   because another installed build claimed it (only the takeover of an uninstalled one ran); OnePlus's battery manager.
 
-## Follow-up — pairing reads the QR code in Trueform (2026-11-30)
+## Follow-up — pairing reads the QR code in TrueForm (2026-11-30)
 
-- **"Trueform isn't pulling up the camera for the qr code scan"** (the owner, pairing the 12R). The plan left the code
+- **"TrueForm isn't pulling up the camera for the qr code scan"** (the owner, pairing the 12R). The plan left the code
   to the phone's camera app (it holds a `trueform://pair` link), and the Pair screen said so; the owner looked for the
-  camera in Trueform, as Cloudform's app has one, and a camera app may not open a custom-scheme link anyway. The Pair
+  camera in TrueForm, as Cloudform's app has one, and a camera app may not open a custom-scheme link anyway. The Pair
   screen now has "Scan the code": it asks for the camera, shows it at the top of the screen (the intro steps aside) and
-  pairs as soon as it reads a Trueform code; a code for Cloudform's photo app gets its own message. `QrScanner.kt` is
+  pairs as soon as it reads a TrueForm code; a code for Cloudform's photo app gets its own message. `QrScanner.kt` is
   Cloudform's scanner (CameraX and ZXing's core), M12's only new dependencies; the `CAMERA` permission, with the camera
   not required to install. Cloudform's pairing dialog now points to the scan button (Cloudform `7fc35f3`).
 - Checked: `QrDecodeTest` (a pairing link in a camera frame with padded rows decodes; a frame without a code reads
@@ -639,9 +639,9 @@ Plan: `docs/plan/12-sync.md` (the owner's answers in its section 12). The PC sid
   its picture inside the rounded frame and the reader gets its frames (640 × 480, about 30 a second). Not checked: a
   real code read through a camera (the emulator's cameras can't be pointed at one headless), the owner's phone.
 
-## Follow-up — a sync check whenever Trueform comes to the front (2026-12-08)
+## Follow-up — a sync check whenever TrueForm comes to the front (2026-12-08)
 
-- **"A quick check each time you open Trueform? Doesn't seem to be the case in practice"** (the owner). Right: the check
+- **"A quick check each time you open TrueForm? Doesn't seem to be the case in practice"** (the owner). Right: the check
   sat in `MainActivity.onCreate`, so it ran only when the app started from scratch, which a music player that stays in
   memory rarely does, and then only as a JobScheduler job Android may put off. Now `onStart` calls
   `SyncEngine.checkOnOpen()`: with "Sync automatically" on, a check right away in the app, at most one every 2 minutes;

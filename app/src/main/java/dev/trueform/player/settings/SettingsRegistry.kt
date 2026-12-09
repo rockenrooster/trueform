@@ -99,7 +99,7 @@ object S {
 
     // Look and feel
     val theme = Choice("theme", ThemeMode.DARK, LOOK, "Theme", ThemeMode.entries, { it.label }, keywords = "dark light black amoled")
-    val lockPortrait = Toggle("lock_portrait", false, LOOK, "Lock to portrait", "Trueform stays upright when the phone turns", "rotation orientation landscape rotate")
+    val lockPortrait = Toggle("lock_portrait", false, LOOK, "Lock to portrait", "TrueForm stays upright when the phone turns", "rotation orientation landscape rotate")
     val artworkColors = Toggle("artwork_colors", true, LOOK, "Colour from artwork", "The player takes its colours from the album art", "color accent")
     val playerBackground = Choice("player_background", PlayerBackground.GRADIENT, LOOK, "Player background", PlayerBackground.entries, { it.label }, keywords = "blur")
     val density = Choice("density", Density.COMFORTABLE, LOOK, "List density", Density.entries, { it.label }, keywords = "compact rows")
@@ -117,7 +117,7 @@ object S {
     val castDsp = Toggle("cast_dsp", true, CAST, "Apply EQ and gain when casting", "Off: the Chromecast gets the original file wherever it can play it", "chromecast eq replaygain")
     val castQuality = Choice("cast_quality", CastQuality.HIGH, CAST, "Cast quality", CastQuality.entries, { it.label }, keywords = "chromecast bits sample rate")
     val castKeepAwake = Toggle("cast_keep_awake", true, CAST, "Keep the phone awake while casting", "Prevents dropouts during long casts with the screen off", "chromecast wake lock wifi")
-    val castBattery = Action("cast_battery", CAST, "Battery restrictions", "Let Trueform run without battery restrictions", "chromecast battery optimization")
+    val castBattery = Action("cast_battery", CAST, "Battery restrictions", "Let TrueForm run without battery restrictions", "chromecast battery optimization")
     val castResetKey = Action("cast_reset_key", CAST, "Reset cast key", "Invalidates the links a Chromecast holds", "chromecast security")
     val castLog = Action("cast_log", CAST, "Cast log", "What the Chromecast fetched and when", "chromecast debug")
 
@@ -142,7 +142,7 @@ object S {
     val importSettings = Action("import_settings", ADVANCED, "Import settings and presets", keywords = "restore")
     val exportLogs = Action("export_logs", ADVANCED, "Export logs", "Cast log, last crash and the player state", "debug report")
     val resetAll = Action("reset_all", ADVANCED, "Reset all settings", keywords = "defaults")
-    val licenses = Action("licenses", ADVANCED, "Licenses", "Third-party software in Trueform", "open source ffmpeg")
+    val licenses = Action("licenses", ADVANCED, "Licenses", "Third-party software in TrueForm", "open source ffmpeg")
 
     val all: List<Setting<*>> = listOf(
         musicFolders, scanOnStart, watchMusic, rescan, fullRescan, allFilesAccess, minDurationSec, folderSort, tapPlays,

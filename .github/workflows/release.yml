@@ -108,7 +108,7 @@ jobs:
           digest=$(printf '%s\n' "$certs" | grep -m 1 'certificate SHA-256 digest: ' | sed 's/.*SHA-256 digest: //' || true)
           prev=$(git tag --list 'build-*' --sort=-version:refname | grep -vx "$tag" | head -n 1 || true)
           {
-            echo "Trueform $version, build $count: commit \`$short\`, built $(date -u '+%Y-%m-%d %H:%M') UTC."
+            echo "TrueForm $version, build $count: commit \`$short\`, built $(date -u '+%Y-%m-%d %H:%M') UTC."
             echo
             echo "**Install:** on the phone, download \`trueform.apk\` and open it (Android asks once to allow installs from the browser). Android 10 or later, 64-bit ARM. Installed copies update themselves from the app."
             echo
@@ -125,9 +125,9 @@ jobs:
             echo "\`trueform-symbols.zip\`: the unstripped native library, for reading a crash report (ndk-stack). \`mapping.txt\`: R8's mapping, for stack traces."
           } > "$RUNNER_TEMP/notes.md"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "title=Trueform $version build $count" >> "$GITHUB_OUTPUT"
+          echo "title=TrueForm $version build $count" >> "$GITHUB_OUTPUT"
           {
-            echo "### Trueform $version build $count ($short)"
+            echo "### TrueForm $version build $count ($short)"
             echo "APK: $(stat -c %s out/trueform.apk) bytes. Signed: $TF_SIGNED."
           } >> "$GITHUB_STEP_SUMMARY"
 

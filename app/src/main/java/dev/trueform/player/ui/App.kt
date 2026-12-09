@@ -178,7 +178,7 @@ private fun Main(g: AppGraph) {
         val at = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { if (f.exists()) f.lastModified() else 0L }
         if (at > g.settings.privateLong("crash_seen")) {
             g.settings.putPrivateLong("crash_seen", at)
-            sheet = SheetKind.Message("Trueform closed unexpectedly",
+            sheet = SheetKind.Message("TrueForm closed unexpectedly",
                 "A report with the error and what was playing is ready. Nothing leaves the phone unless you share it.",
                 "Share report") { dev.trueform.player.system.Logs.runAction(g, S.exportLogs.key, context) }
         }

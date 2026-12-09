@@ -1,6 +1,6 @@
 # In-app updater: download the release APK and open Android's installer
 
-How Trueform updates itself from its GitHub releases without a browser, written so Raveform, Glowtide or any other
+How TrueForm updates itself from its GitHub releases without a browser, written so Raveform, Glowtide or any other
 app with the same release pipeline can do the same. Reference implementation (Kotlin, Compose):
 `app/src/main/java/dev/trueform/player/update/Updater.kt` (download, checks, installer), `UpdateUi.kt` (the pill and
 the sheet), `app/src/test/.../UpdaterTest.kt`, `.github/workflows/release.yml`. Below is the same thing as one Java
@@ -21,11 +21,11 @@ On the release side (Raveform and Glowtide already do all of this except the ver
   `<app>.apk.sha256` (`sha256sum` format: `<hex>  <app>.apk`).
 - Every release signed with the same release key. Android refuses an update signed with another key, and the app
   checks it before asking. A pipeline that signs with a key made per run (Glowtide's, until the owner runs its
-  release-key script) can never update in place: make the stable key first (Trueform: `scripts\release-key.ps1`, the
+  release-key script) can never update in place: make the stable key first (TrueForm: `scripts\release-key.ps1`, the
   keystore as base64 in the repository's secrets). A copy installed from a per-run key has to be uninstalled once
   (its data goes with it) before a properly signed build can be installed.
 - **`versionCode` = the build number** (the commit count). Android only knows "newer" by the version code; the
-  checks below refuse an APK that is not newer. Trueform: `versionCode = if (buildNumber > 0) buildNumber else 1`.
+  checks below refuse an APK that is not newer. TrueForm: `versionCode = if (buildNumber > 0) buildNumber else 1`.
   Raveform and Glowtide still have `versionCode 1` in `android/app/build.gradle`: change it to the number they
   already pass to CMake, e.g. `versionCode((gtBuildNumber as int) > 0 ? (gtBuildNumber as int) : 1)`. Local builds
   stay at 1 and never ask GitHub (build number 0). The copy installed today has version code 1, so the first
@@ -58,7 +58,7 @@ In the app:
    start it with `FLAG_ACTIVITY_NEW_TASK`. That is the system dialog. `STATUS_SUCCESS` needs nothing (Android
    replaces the process); anything else carries a reason in `EXTRA_STATUS_MESSAGE` for the user.
 
-## Pitfalls met in Trueform
+## Pitfalls met in TrueForm
 
 - The installer and the settings page need a real `Activity` to start from. In Compose, a bottom sheet's
   `LocalContext` is a `ContextWrapper`, not the activity: unwrap it (`UpdateUi.activity()`). Builds 2 and 3 could not

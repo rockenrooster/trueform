@@ -24,7 +24,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-/** A GitHub release of Trueform (tag build-<n>) with its APK. */
+/** A GitHub release of TrueForm (tag build-<n>) with its APK. */
 data class Release(val build: Int, val title: String, val notes: String, val pageUrl: String,
                    val apkUrl: String, val apkSize: Long, val shaUrl: String?)
 
@@ -238,7 +238,7 @@ object Installer {
         return null
     }
 
-    /** False when Android first needs "Install unknown apps" for Trueform: the settings page is opened instead. */
+    /** False when Android first needs "Install unknown apps" for TrueForm: the settings page is opened instead. */
     fun install(activity: Activity, file: File): Boolean {
         val pm = activity.packageManager
         if (!pm.canRequestPackageInstalls()) {

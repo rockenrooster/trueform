@@ -26,7 +26,7 @@ The PC to phone direction is automatic. The phone to PC direction always asks.
 | Added on the phone, inside a synced folder | Waits in Review: **Send to PC** or **Keep on phone only**. |
 | Deleted on the phone by another app or a file manager | Waits in Review: **Put back**, **Keep off this phone** (stays on the PC, stops syncing) or **Delete on PC too** (to Cloudform's Trash, 30 days). |
 | Changed on the phone (another app edited the tags) | Waits in Review: **Send to PC** (the PC's copy goes to the Trash) or **Use the PC's copy**. |
-| Deleted inside Trueform (song, folder or selection menu) | Asked on the spot: **Remove from this phone** (stays on the PC, stops syncing) or **Delete from phone and PC**. |
+| Deleted inside TrueForm (song, folder or selection menu) | Asked on the spot: **Remove from this phone** (stays on the PC, stops syncing) or **Delete from phone and PC**. |
 | A folder or library unticked in Folders to sync | Its copies leave the phone after one confirmation that names the size; the PC keeps everything. |
 
 - A file waiting in Review is frozen: a change on the PC does not overwrite it until the owner decides.
@@ -36,19 +36,19 @@ The PC to phone direction is automatic. The phone to PC direction always asks.
   Image-only folders such as `Scans` don't sync. Every other file is invisible to sync on both sides: never sent,
   never removed, never reported (lyrics, playlists, cue sheets, `.nomedia`).
 - **Who may delete on the PC:** a phone of an admin account, any music file; the phones of other accounts, only
-  files their own phones sent (Cloudform's rule for photos). Where it isn't allowed, Trueform doesn't offer it.
+  files their own phones sent (Cloudform's rule for photos). Where it isn't allowed, TrueForm doesn't offer it.
 
 ## 3. Where the server lives: an optional part of Cloudform
 
 Music sync is an optional part of Cloudform's service: **Settings → Music sync**, off by default. Off, nothing is
-indexed and the music routes answer `404 music_sync_off`, so Cloudform users without Trueform never see it. On, it
+indexed and the music routes answer `404 music_sync_off`, so Cloudform users without TrueForm never see it. On, it
 reuses what Cloudform already has: the Windows service and tray icon, QR pairing, device tokens and revoking, the
 home and away addresses and HTTPS, the folder watcher and nightly rescan, Range downloads, chunked resumable uploads
 with a hash-checked commit that never overwrites, the Trash with Undo, alerts, the health page (drive missing, disk
 full) and signed self-updates. Its code is a module of its own (`cf-server/src/music.rs` and its routes), beside
 the photo code rather than inside it.
 
-Set aside: a separate "Trueform Sync" service (rebuilds the list above, and is one more thing to install, update and
+Set aside: a separate "TrueForm Sync" service (rebuilds the list above, and is one more thing to install, update and
 watch) and reading a Windows share over SMB (home network only, a Windows password on the phone, no change feed, no
 Trash).
 
@@ -58,9 +58,9 @@ message on the phone instead of errors.
 ## 4. How it fits together
 
 ```
-PC: Cloudform service, Music sync on                 Phone: Trueform
+PC: Cloudform service, Music sync on                 Phone: TrueForm
 Music libraries set up on the PC,                      one phone folder per chosen library,
-  e.g. D:\Music and E:\Hi-Res                          each also one of Trueform's music folders
+  e.g. D:\Music and E:\Hi-Res                          each also one of TrueForm's music folders
   watcher + nightly rescan
   music index (audio and artwork only):              SyncJob (JobScheduler): Wi-Fi, every 2 h,
   library, path, size, mtime, SHA-256, seq             app start, "Sync now"
@@ -76,7 +76,7 @@ Music libraries set up on the PC,                      one phone folder per chos
 ## 5. Cloudform (server and web app): what is new
 
 1. **Settings → Music sync:** the switch, the music libraries (each one any folder on the PC; added, renamed and
-   removed there) and the Trueform phones with their state.
+   removed there) and the TrueForm phones with their state.
 2. **Library kind `music`.** Added from Settings → Music sync, or from Settings → Libraries with the kind set to
    Music. Music libraries never show in Photos, Albums, the timeline or search. Who sees which: admins, and the
    accounts ticked for it under Settings → Music sync (music libraries can't be in groups, and their ticks stay off
@@ -89,9 +89,9 @@ Music libraries set up on the PC,                      one phone folder per chos
    its progress on the health page and on the phone. A cache rebuild changes `cache_id`: phones start over and
    re-adopt by hash, nothing downloads again.
    - SHA-256 rather than Cloudform's BLAKE3: Android has SHA-256 built in and hardware-accelerated; BLAKE3 would need
-     a library in Trueform.
-4. **Device scope `music`.** Settings → Music sync → Pair a phone shows the QR code for Trueform; it holds
-   `trueform://pair?server=…&code=…`. Devices lists Trueform phones as "Syncs music only". A Trueform device may call
+     a library in TrueForm.
+4. **Device scope `music`.** Settings → Music sync → Pair a phone shows the QR code for TrueForm; it holds
+   `trueform://pair?server=…&code=…`. Devices lists TrueForm phones as "Syncs music only". A TrueForm device may call
    only `/music/*`, `/device/me` and `/trash*` (Undo restores its deletes), and is revoked like any device. Any
    account can pair its phones; each phone sees its account's music libraries.
 5. **Routes** (device token, scope `music`):
@@ -100,7 +100,7 @@ Music libraries set up on the PC,                      one phone folder per chos
 |---|---|---|
 | GET | `/api/v1/music/libraries` | → the music libraries the account sees: id, name, online, writable, files, bytes, indexing progress |
 | GET | `/api/v1/music/folders?library=` | → `[{dir, files, bytes}]`: every folder's own syncable files (the phone adds up subtrees for Folders to sync) |
-| GET | `/api/v1/music/changes?library=&cache_id=&since=&limit=` | → `{cache_id, reset, cursor, entries: [{path, size, mtime, sha256, deleted, deletable}], more}`, limit ≤ 5000; asked only for libraries with something chosen. `deletable`: this account may delete or replace the file on the PC (section 2), so Trueform offers it only there |
+| GET | `/api/v1/music/changes?library=&cache_id=&since=&limit=` | → `{cache_id, reset, cursor, entries: [{path, size, mtime, sha256, deleted, deletable}], more}`, limit ≤ 5000; asked only for libraries with something chosen. `deletable`: this account may delete or replace the file on the PC (section 2), so TrueForm offers it only there |
 | GET | `/api/v1/music/file?library=&path=` | → the bytes; Range and `If-Range` (ETag = SHA-256) |
 | POST | `/api/v1/music/uploads` | `{library, path, size, sha256, replaces?}` → `UploadState`; then the backup routes' chunk PUT and commit. Lands at that path and never over a file (`409 exists` with the PC file's SHA-256), unless `replaces` names the SHA-256 of the PC copy being replaced: that copy goes to the Trash first, so the delete rule applies (403 otherwise). The file is recorded as this account's. |
 | POST | `/api/v1/music/delete` | `{library, items: [{path, sha256}], dry_run}` → `{trashed: [{path, trash_id}], refused: [{path, reason}]}`. At most 200 per call, to the Trash, only what this account may delete (section 2), and only while the PC file's SHA-256 still equals the phone's: a file edited on the PC since is refused. |
@@ -117,12 +117,12 @@ Music libraries set up on the PC,                      one phone folder per chos
    the feed's `deletable` per account; an image-only folder not indexed; 503 for a library whose drive marker is gone
    while the other library still answers.
 
-## 6. Trueform (phone): what is new
+## 6. TrueForm (phone): what is new
 
 Package `sync/` (`SyncApi`, `SyncPlanner`, `SyncEngine`, `SyncJob`) and `ui/sync/`. `HttpURLConnection` (as in the
 updater), `MessageDigest` SHA-256 and `JobScheduler`. The QR code is read in the app, as Cloudform's app does:
 CameraX and ZXing's core, the only new dependencies (the plan first left it to the phone's camera app, but the owner
-looked for the camera in Trueform, and a camera app may not open a `trueform://` link). A `trueform://pair` link opened
+looked for the camera in TrueForm, and a camera app may not open a `trueform://` link). A `trueform://pair` link opened
 by another app still lands on the pairing confirmation.
 
 ### 6.1 Data (`sync.db`, a database of its own)
@@ -140,7 +140,7 @@ log(id, at, text)                                      Settings → Sync → Syn
 
 Each chosen library lands in a phone folder of its own: `Internal storage/<library name>` by default (a library named
 Music lands in `Music`), or any folder, on an SD card too, as long as no two libraries' folders overlap. At pairing, a
-folder holding Syncthing's `.stfolder` marker is offered first. Each phone folder becomes one of Trueform's music
+folder holding Syncthing's `.stfolder` marker is offered first. Each phone folder becomes one of TrueForm's music
 folders. Changing it later renames the folder when it stays on the same storage, and copies from the PC again when it
 moves to other storage.
 
@@ -159,7 +159,7 @@ skipped with its reason.
    - **download**: chosen, on the PC, missing or older here;
    - **adopt**: already here with the PC's path and size (Syncthing's copies): hashed on the phone, recorded as
      synced, not downloaded; a different hash becomes a "changed on this phone" decision;
-   - **move**: a path gone from the PC whose SHA-256 reappears at a new path: renamed here, and Trueform's track row
+   - **move**: a path gone from the PC whose SHA-256 reappears at a new path: renamed here, and TrueForm's track row
      is updated first, so play counts, playlists and waveforms follow even when the file name changed;
    - **remove**: gone from the PC, or no longer chosen, and unchanged here;
    - **decide**: added, deleted or changed here (section 2), listed in Review, nothing done;
@@ -185,17 +185,17 @@ Send to PC uses Cloudform's chunked upload: 8 MiB chunks, resumable, the PC chec
 
 - A periodic job, every 2 hours by default (setting: 15 minutes to a day), on an unmetered network unless "Use
   mobile data" is on, optionally only while charging.
-- Whenever Trueform comes to the front, not only when it starts from scratch: a check right away, at most one every
+- Whenever TrueForm comes to the front, not only when it starts from scratch: a check right away, at most one every
   2 minutes, on Wi-Fi (or mobile data when allowed); on mobile data otherwise, a job that waits for Wi-Fi.
 - "Sync now": a user-initiated data-transfer job on Android 14 and later (no time limit, a progress notification).
   On older Android it is a normal job, which Android stops after about 10 minutes; the next run continues where it
   stopped (downloads resume).
-- The OnePlus battery manager: right after pairing, Trueform asks to run without battery restrictions (the casting
+- The OnePlus battery manager: right after pairing, TrueForm asks to run without battery restrictions (the casting
   prompt's request, with words for sync), unless it already does.
 
 ### 6.5 Permissions and network
 
-- All files access (Trueform already offers it): to replace and delete files other apps wrote, Syncthing's copies
+- All files access (TrueForm already offers it): to replace and delete files other apps wrote, Syncthing's copies
   included.
 - `RUN_USER_INITIATED_JOBS`, `RECEIVE_BOOT_COMPLETED` (the periodic job survives a restart); notifications exist.
 - A `network_security_config` like Cloudform's app: plain HTTP allowed, because the PC's home address is plain HTTP
@@ -225,7 +225,7 @@ Today the PC sends (Send Only) and the phone receives (Receive Only): the phone 
 1. In Cloudform: turn on Music sync, add the music folder as a music library, let it finish indexing.
 2. In Syncthing, on the phone and the PC: remove the music folder from the share without deleting files. Two
    syncers on one folder fight.
-3. Pair Trueform. The folder Syncthing used is offered first as the library's phone folder; what is already there
+3. Pair TrueForm. The folder Syncthing used is offered first as the library's phone folder; what is already there
    comes ticked in Folders to sync.
 4. The first run adopts: same path and size → hashed on the phone and kept. Expected: nothing downloads; local
    additions, if any, show in Review.
@@ -235,9 +235,9 @@ Today the PC sends (Send Only) and the phone receives (Receive Only): the phone 
 
 | Step | Repository | What | Done when |
 |---|---|---|---|
-| S1 | Cloudform | the switch, library kind, index (audio and artwork) with SHA-256 and change feed, `/music/*`, the `music` scope and Trueform pairing, delete rights per account, web additions, e2e | the e2e cases of section 5.7 pass |
-| S2 | Trueform | pairing, tables, `SyncPlanner` with JVM tests, libraries and their phone folders, downloads, adoption, moves, removals, the job, Sync and Folders to sync screens | on the emulator against `cloudform.exe serve` on this PC (`10.0.2.2` from the emulator), two libraries: a 2,000-file tree syncs; PC adds, edits, renames and deletes arrive; a run killed mid-download resumes; Wi-Fi off waits; one library offline, the other syncs |
-| S3 | Trueform | Review, uploads, deletes to the PC with Undo, the Delete sheet, the removal question | every row of section 2 on the emulator, with an admin and a family account |
+| S1 | Cloudform | the switch, library kind, index (audio and artwork) with SHA-256 and change feed, `/music/*`, the `music` scope and TrueForm pairing, delete rights per account, web additions, e2e | the e2e cases of section 5.7 pass |
+| S2 | TrueForm | pairing, tables, `SyncPlanner` with JVM tests, libraries and their phone folders, downloads, adoption, moves, removals, the job, Sync and Folders to sync screens | on the emulator against `cloudform.exe serve` on this PC (`10.0.2.2` from the emulator), two libraries: a 2,000-file tree syncs; PC adds, edits, renames and deletes arrive; a run killed mid-download resumes; Wi-Fi off waits; one library offline, the other syncs |
+| S3 | TrueForm | Review, uploads, deletes to the PC with Undo, the Delete sheet, the removal question | every row of section 2 on the emulator, with an admin and a family account |
 | S4 | both | the owner's library: section 8, counts compared with the PC, a week of daily use | Syncthing removed |
 
 `SyncPlanner` gets the JVM tests (every row of section 2, what syncs, adopt, moves, frozen files, the removal limit,
@@ -254,9 +254,9 @@ The checks: `scripts/e2e-music.sh` in Cloudform (S1); `scripts/sync-emulator.sh 
   created on the phone. It goes to the sync log as "name too long for Android" and is not retried every run.
 - Android's shared storage ignores case: a rename on the PC that only changes case is done in two steps here.
 - A cover image that sync adds or replaces: clear `art_hash` of the tracks in that folder, or the old picture stays
-  in Trueform's artwork cache.
+  in TrueForm's artwork cache.
 - The release app and the `.debug` build on one phone must never sync one folder. Each phone folder holds
-  `.trueform/owner` (the app's package), and another Trueform refuses it while that app is installed. Tests use their
+  `.trueform/owner` (the app's package), and another TrueForm refuses it while that app is installed. Tests use their
   own folders.
 - A download resumed after the file changed on the PC: the hash check catches it, the copy is dropped and fetched
   whole on the next run, and what is left in `.trueform/tmp` after a full pass is deleted.
@@ -266,7 +266,7 @@ The checks: `scripts/e2e-music.sh` in Cloudform (S1); `scripts/sync-emulator.sh 
 
 - Smaller copies for the phone (FLAC to Opus on the PC; Cloudform bundles ffmpeg).
 - Sending only the changed parts of an edited file: retagging 1,000 FLAC files on the PC downloads them again.
-- Browsing or streaming PC-only music in Trueform.
+- Browsing or streaming PC-only music in TrueForm.
 - Lyrics, playlists and cue sheets (the owner chose music and artwork only); such files on the phone are left alone.
 
 ## 12. Owner's answers (2026-11-30)
@@ -277,7 +277,7 @@ The checks: `scripts/e2e-music.sh` in Cloudform (S1); `scripts/sync-emulator.sh 
 | The library | Music folders are set up on the PC (several allowed); each phone syncs all of them or chosen ones |
 | Syncthing today | The PC is Send Only, the phone Receive Only |
 | Phones | One now; adding more must be possible |
-| A Delete action inside Trueform | Yes |
+| A Delete action inside TrueForm | Yes |
 | What syncs | Music files and artwork only |
 | The library (said during the work) | `D:\Music\Music`: 721 audio files, 9.0 GB, no images, 55 folders with music, on a DrivePool (CoveFS) pool; Syncthing's `.stfolder` at its root |
 

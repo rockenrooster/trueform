@@ -75,7 +75,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * The Trueform seekbar (docs/plan/05-waveform-seekbar.md T2, T3). The track as rounded bars (or one smooth mirrored
+ * The TrueForm seekbar (docs/plan/05-waveform-seekbar.md T2, T3). The track as rounded bars (or one smooth mirrored
  * outline): its height is loudness, the played part is coloured by the music's tone (warm where bass leads, gold in
  * the mids, cyan where treble leads), the rest is a quiet neutral.
  *

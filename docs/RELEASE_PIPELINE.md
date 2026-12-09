@@ -13,7 +13,7 @@ skipped) and when started by hand (`gh workflow run release.yml -R rockenrooster
 4. builds the release APK (R8, shrunk resources) signed with the key in the repository's secrets, with
    `TF_BUILD_NUMBER` = the commit count and `TF_COMMIT` = the short hash;
 5. publishes a GitHub release:
-   - tag `build-<N>` (`N` = `git rev-list --count HEAD`), title `Trueform <version> build <N>`, marked latest;
+   - tag `build-<N>` (`N` = `git rev-list --count HEAD`), title `TrueForm <version> build <N>`, marked latest;
    - `trueform.apk` — so https://github.com/rockenrooster/trueform/releases/latest/download/trueform.apk is always
      the newest build;
    - `trueform.apk.sha256` (sha256sum format), `trueform-symbols.zip` (the unstripped `libtrueform.so`, for
@@ -58,5 +58,5 @@ copy; users would have to uninstall (losing their library database and settings)
   `dev.trueform.player`, be signed with the installed app's certificate and have a higher version code; otherwise it
   is deleted and the sheet says why.
 - **Install**: Android's `PackageInstaller`; Android shows its own confirmation. The first time, Android asks to allow
-  "Install unknown apps" for Trueform. Library, settings, EQ, queue and position stay: it is an update, not a new
+  "Install unknown apps" for TrueForm. Library, settings, EQ, queue and position stay: it is an update, not a new
   install.

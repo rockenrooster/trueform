@@ -69,7 +69,7 @@ owner. Measure before optimising.
 ## 5. Hardening tasks (M11)
 
 1. **Crash capture**: an uncaught-exception handler writes the stack trace and the last `TFSTATE` to
-   `filesDir/last-crash.txt`; the next start offers "Trueform closed unexpectedly · Share report". No network, no
+   `filesDir/last-crash.txt`; the next start offers "TrueForm closed unexpectedly · Share report". No network, no
    analytics.
 2. **Strict checks in debug**: `StrictMode` (disk and network on the main thread, leaked closables) logging only;
    fix what it reports.
@@ -107,7 +107,7 @@ Sound
 
 Look and feel
 
-- [ ] The four key screens match the mockup; the Trueform seekbar is correct and smooth
+- [ ] The four key screens match the mockup; the TrueForm seekbar is correct and smooth
 - [ ] Pressed, hover and focus states are obvious everywhere
 - [ ] Budgets met or explained
 

@@ -1,4 +1,4 @@
-# Trueform Music Player — master plan
+# TrueForm Music Player — master plan
 
 Written 2026-11-20 for the implementing agent. Read this file first, then the subplan of the milestone you are on.
 Every fact marked **(verified)** was checked on 2026-11-20 against the source named beside it. Everything else is a
@@ -24,7 +24,7 @@ Answers the owner gave on 2026-11-20:
 
 | Question | Answer |
 |---|---|
-| Name | **Trueform Music Player** (launcher label `Trueform`) |
+| Name | **TrueForm Music Player** (launcher label `TrueForm`) |
 | The player-screen graph | A **waveform seekbar**: the whole track's loudness shape, coloured by bass / mid / treble, used as the seek bar. No live spectrum analyser. |
 | Updater | **Download and install in the app** (verify SHA-256, then Android's install prompt) |
 | Helpers | The owner asked for no subagents while planning. |
@@ -82,7 +82,7 @@ Lyrics were on this list until the owner asked for embedded lyrics on 2026-12-08
       ├──────────────────┼─► CastHttpServer  /f/ original file   /r/ rendered WAV (+DSP)        │
       │                  │        ◄── Chromecast pulls with HTTP Range, buffers ahead           │
       │                  │                                                                      │
-      └──────────────────┼─► WaveformAnalyzer ─► waveforms table ─► Trueform seekbar            │
+      └──────────────────┼─► WaveformAnalyzer ─► waveforms table ─► TrueForm seekbar            │
                          │                                                                      │
   QueueController (logical queue, shuffle, repeat, auto-advance)                                │
       │  keeps a window of ~33 items in ▼                                                       │
@@ -177,7 +177,7 @@ Each milestone ends with a build that runs on a phone and passes its exit checks
 | M2 | Playback engine: WAV stream, ExoPlayer, sink, service, queue, resume | `02-playback-engine.md` | a folder plays by adb command; gapless; 60 minutes screen-off without underrun; notification and headset keys work |
 | M3 | Library: database, scanner, folder tree, permissions | `03-library-scanner.md` | first scan and rescan times within budget; hierarchy correct; SD card removal loses nothing |
 | M4 | UI foundation: design system, library screens, mini player, now playing, queue | `04-ui-ux.md` | screens match `docs/design/mockup.html`; frame-time budget met; TalkBack pass |
-| M5 | Trueform seekbar: analyser, storage, drawing, scrubbing | `05-waveform-seekbar.md` | waveform of the test tones is correct; analysis time within budget; scrubbing seeks precisely |
+| M5 | TrueForm seekbar: analyser, storage, drawing, scrubbing | `05-waveform-seekbar.md` | waveform of the test tones is correct; analysis time within budget; scrubbing seeks precisely |
 | M6 | DSP and equaliser: chain, design, limiter, presets, ReplayGain, EQ screens | `06-dsp-equalizer.md` | JVM tests for response accuracy, limiter ceiling, stability, transparent bypass; knobs and sliders work live |
 | M7 | Chromecast | `07-chromecast.md` | three-hour screen-off soak with no receiver buffering; Wi-Fi off/on does not restart or move playback |
 | M8 | Bluetooth and system integration | `08-bluetooth-system.md` | car/headset controls, browse tree, per-output EQ, sleep timer, open-with |

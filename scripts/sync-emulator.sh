@@ -131,7 +131,7 @@ OUT=$(run_sync)
 [[ $(psha "$PHONE/Slow Comet/First/01 Arrival.mp3") == $(sha "$M/Slow Comet/First/01 Arrival.mp3") ]] || fail "and back on the phone at the next run: $OUT"
 pass "Undo: back on the PC, and on the phone at the next run"
 
-# Trueform's Delete: remove from this phone only; it stays on the PC and doesn't come back.
+# TrueForm's Delete: remove from this phone only; it stays on the PC and doesn't come back.
 cmd sync_delete --es path "$PHONE/Northern Static/Glass Harbor/01 First Light.flac" --ez pc false >/dev/null
 [[ -z $(sh "ls '$PHONE/Northern Static/Glass Harbor/01 First Light.flac' 2>/dev/null") ]] || fail "removed here"
 OUT=$(run_sync)
@@ -187,7 +187,7 @@ curl -sf "${C[@]}" "$S/api/v1/trash" | J "assert sum(t['original_path']=='$A' fo
 state | J "assert d['decisions']==[], d" || fail "settled"
 pass "Review: kept on this phone only, put back, kept off this phone, a changed copy sent (the PC's in its Trash)"
 
-# Trueform's Delete, from phone and PC: a folder.
+# TrueForm's Delete, from phone and PC: a folder.
 cmd sync_delete --es path "$PHONE/Slow Comet" --ez pc true >/dev/null
 [[ -z $(sh "ls '$PHONE/Slow Comet' 2>/dev/null") && ! -e "$M/$A" ]] || fail "deleted from phone and PC"
 indexed; OUT=$(run_sync); [[ -z $(sh "ls '$PHONE/Slow Comet' 2>/dev/null") ]] || fail "it must not come back: $OUT"

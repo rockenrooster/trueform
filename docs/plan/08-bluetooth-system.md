@@ -98,7 +98,7 @@ at the end" (default on, last 10 s, by ramping `player.volume`, restored afterwa
 the remaining minutes; tapping it again offers "+10 min" and "Cancel". The timer survives leaving the app and ends
 with the service.
 
-## T7. Open with Trueform (do last; skip if time is short and say so in PROGRESS.md)
+## T7. Open with TrueForm (do last; skip if time is short and say so in PROGRESS.md)
 
 - `MainActivity` intent filter: `ACTION_VIEW`, schemes `file` and `content`, MIME `audio/*`.
 - A `file:` URI or a `content:` URI that resolves to a readable path plays through the normal path; if that file

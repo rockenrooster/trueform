@@ -1,4 +1,4 @@
-# Keeps the test phones' screens on while Trueform is developed (the owner's request, 2026-11-20), and puts the
+# Keeps the test phones' screens on while TrueForm is developed (the owner's request, 2026-11-20), and puts the
 # original settings back afterwards.   scripts\awake.ps1 -On [-Devices moto,op12r]   |   scripts\awake.ps1 -Off
 param([switch]$On, [switch]$Off, [string[]]$Devices = @('moto', 'op12r'))
 . "$PSScriptRoot\env.ps1"
