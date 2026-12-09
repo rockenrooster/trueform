@@ -187,7 +187,7 @@ is its own progress bar. Tap or swipe up: expand. Swipe sideways: next or previo
 │                                          │
 │    ⤮      ⏮      ( ▶ )      ⏭      ↻    │
 │                                          │
-│   EQ        Queue       Timer       ⋯    │
+│   EQ     Lyrics    Queue   Timer    ⋯    │
 └──────────────────────────────────────────┘
 ```
 
@@ -199,11 +199,26 @@ is its own progress bar. Tap or swipe up: expand. Swipe sideways: next or previo
 - Pills are informative buttons: format → track info sheet; output → output and cast chooser; EQ → equaliser. The
   dot after them glows `limit` while the limiter is reducing gain.
 - Transport: shuffle and repeat show their logical state (`accent` when on; repeat-one shows a "1").
-- Bottom row: Equalizer (shows the preset name under the icon when on), Queue, Sleep timer (shows remaining
-  minutes when armed), More (add to playlist, go to folder, track info, share file).
-- Drag down anywhere outside the seekbar to collapse.
+- Bottom row: Equalizer (shows the preset name under the icon when on), Lyrics (`accent` while shown; dimmed and
+  inactive when the file has none), Queue, Sleep timer (shows remaining minutes when armed), More (add to playlist, go
+  to folder, track info, share file). Five fit at 76 dp each; on narrower screens they share the width.
+- Drag down anywhere outside the seekbar and the lyrics to collapse.
 
 The seekbar itself is specified in `05-waveform-seekbar.md`.
+
+### Lyrics (on Now Playing; the owner asked for them on 2026-12-08)
+
+- Read from the file's own tags when the player shows the track (not stored in the library): FFmpeg gives ID3 `USLT`
+  as `lyrics-<lang>`, MP4 `©lyr` as `lyrics`; Vorbis, APE and Matroska keep `LYRICS` or `UNSYNCEDLYRICS`, WMA
+  `WM/Lyrics` (any tag whose name contains "lyrics"). LRC text in a tag (`[01:02.50]words`, several times on a line,
+  `[offset:]`, word times `<mm:ss.xx>` dropped) makes them synced; the first synced tag wins, else the first with text.
+  ID3 `SYLT` frames are not read (FFmpeg skips them), nor `.lrc` files beside the music.
+- The Lyrics button puts them in the artwork's place (a 220 ms crossfade, the same square, nothing else moves); the
+  choice holds for the next tracks while the app runs, and a track without lyrics shows its artwork.
+- Synced: 22 sp semibold lines, the one being sung in `accent` (lit 200 ms early, its colour fading in over 300 ms),
+  the others `textSecondary`; the current line sits a third of the way down and the list glides (550 ms) as the next
+  starts; a break in the singing shows ♪. A tap on a line plays from it; a scroll by hand holds the following for 3 s.
+- Plain: 17 sp lines in `text`, scrolled by hand. Both fade out at the top and bottom edges.
 
 ### Queue (sheet from the player)
 

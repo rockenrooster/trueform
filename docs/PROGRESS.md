@@ -650,3 +650,24 @@ Plan: `docs/plan/12-sync.md` (the owner's answers in its section 12). The PC sid
   Cloudform: opened again within 2 minutes, no check; back in front after 2 minutes from the home screen, a check;
   started from scratch, a check.
 
+
+## Follow-up — embedded lyrics on Now Playing (2026-12-08)
+
+- **"Add embedded lyrics support, with a button on the main player screen (maybe next to EQ) to follow along"** (the
+  owner; lyrics were a non-goal of version 1 until now, PLAN.md section 2). A Lyrics button after EQ in the bottom row
+  puts the track's lyrics in the artwork's place; `04-ui-ux.md` "Lyrics" has the details. The lyrics are read with
+  FFmpeg when the player shows a track (`Native.lyrics`: every tag whose name contains "lyrics", the audio stream's
+  first), not stored, so nothing needs a rescan. LRC text in a tag makes them synced (`library/Lyrics.kt`): the line
+  being sung lights in the accent colour and the list glides along; a tap on a line plays from there; a scroll by hand
+  holds the following for 3 s. Plain lyrics scroll by hand. Not read: ID3 `SYLT` frames (FFmpeg skips them) and `.lrc`
+  files beside the music (music sync does not copy them either).
+- Checked: `LyricsTest` (LRC with headers, an offset, two times on a line, word times, breaks; plain text with
+  "[Chorus: Name]" kept; a synced tag preferred). On the emulator (`Trueform_API35`, read-only, port 5590), files made
+  with ffmpeg: FLAC `LYRICS`, an MP3 with a real ID3v2.4 `USLT` frame (ffmpeg itself writes `TXXX:USLT`), M4A `©lyr`
+  and Opus (the comment on the stream) all showed their lyrics; the synced ones lit the right line at 0:02, 0:07, 0:27
+  and 0:32 and moved on; a tap on "Tenth line" played from 0:45; a scroll by hand stayed put and came back after the
+  hold; a file without lyrics showed its artwork with the button dimmed; toggling off brought the artwork back; on its
+  side the lyrics sit in the artwork's square.
+- Not checked: frame times on a phone (the panel draws into a layer of its own for the faded edges); TalkBack.
+- Found, not changed: with the phone on its side, the bottom row (EQ, Lyrics, Queue, Timer, More) gets no room on a
+  phone the size of a Pixel 7 and is not drawn (the column of controls is taller than the screen).

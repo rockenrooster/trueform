@@ -168,6 +168,33 @@ jbyteArray extractCover(JNIEnv* env, jclass, jbyteArray jpath, jint fd) {
     return result;
 }
 
+// Every lyrics tag of the file, the audio stream's first (Ogg keeps comments there): FFmpeg names ID3 USLT frames
+// "lyrics-<lang>" (or "lyrics-<description>-<lang>"), MP4 ©lyr "lyrics"; Vorbis, APE and Matroska keep LYRICS or
+// UNSYNCEDLYRICS, WMA WM/Lyrics. So: any key containing "lyrics". Null when the file cannot be opened.
+jobjectArray lyrics(JNIEnv* env, jclass, jbyteArray jpath, jint fd) {
+    std::vector<char> path = pathOf(env, jpath);
+    AVFormatContext* fmt = nullptr;
+    if (tf::openInput(&fmt, path.data(), fd) < 0) return nullptr;
+    int s = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+    const AVDictionary* dicts[] = {s >= 0 ? fmt->streams[s]->metadata : nullptr, fmt->metadata};
+    std::vector<const char*> found;
+    for (const AVDictionary* d : dicts) {
+        const AVDictionaryEntry* e = nullptr;
+        while ((e = av_dict_iterate(d, e))) {
+            if (strcasestr(e->key, "lyrics") && e->value && e->value[0]) found.push_back(e->value);
+        }
+    }
+    jclass bytes = env->FindClass("[B");
+    jobjectArray out = bytes ? env->NewObjectArray(static_cast<jsize>(found.size()), bytes, nullptr) : nullptr;
+    for (size_t i = 0; out && i < found.size(); ++i) {
+        jbyteArray b = bytesOf(env, found[i]);
+        env->SetObjectArrayElement(out, static_cast<jsize>(i), b);
+        env->DeleteLocalRef(b);
+    }
+    avformat_close_input(&fmt);
+    return out;
+}
+
 jlong open(JNIEnv* env, jclass, jbyteArray jpath, jint fd, jint outRate, jint maxRate, jint quality, jlongArray jinfo,
            jintArray jerr) {
     std::vector<char> path = pathOf(env, jpath);
@@ -327,6 +354,7 @@ const JNINativeMethod kMethods[] = {
     {"errorString", "(I)Ljava/lang/String;", reinterpret_cast<void*>(errorString)},
     {"probe", "([BI[[B[J)I", reinterpret_cast<void*>(probe)},
     {"extractCover", "([BI)[B", reinterpret_cast<void*>(extractCover)},
+    {"lyrics", "([BI)[[B", reinterpret_cast<void*>(lyrics)},
     {"open", "([BIIII[J[I)J", reinterpret_cast<void*>(open)},
     {"setGain", "(JF)V", reinterpret_cast<void*>(setGain)},
     {"read", "(JLjava/nio/ByteBuffer;I)I", reinterpret_cast<void*>(read)},

@@ -43,9 +43,10 @@ Priorities, in order, when two of them pull apart:
 4. Beautiful and fast UI.
 5. Many settings, each with a default that needs no touching.
 
-Not in version 1 (do not build; each is a later decision of the owner): live spectrum analyser, crossfade, lyrics,
+Not in version 1 (do not build; each is a later decision of the owner): live spectrum analyser, crossfade,
 tag editing, streaming services, home-screen widget, parametric EQ editor, loudness scanning of untagged files,
 USB-DAC bit-perfect mode, gapless Chromecast, playback speed, Play Store distribution, ABIs other than `arm64-v8a`.
+Lyrics were on this list until the owner asked for embedded lyrics on 2026-12-08 (`04-ui-ux.md` "Lyrics").
 
 ## 3. Decisions at a glance
 

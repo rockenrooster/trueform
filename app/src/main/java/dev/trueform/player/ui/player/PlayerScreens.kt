@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
+import dev.trueform.player.library.Lyrics
 import dev.trueform.player.library.Track
 import kotlinx.coroutines.CoroutineStart
 import androidx.compose.animation.slideInHorizontally
@@ -349,6 +350,10 @@ fun NowPlaying(
     val limitDb = remember { mutableStateOf(0f) }
     var showRemaining by remember { mutableStateOf(true) }
     val sleep by g.sleepTimer.remainingMin.collectAsState()
+    // the file's lyrics, read when the track changes (the last track's stay until then: no flash of the artwork)
+    val lyrics by androidx.compose.runtime.produceState<Lyrics?>(null, t?.id) {
+        value = t?.path?.let { p -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Lyrics.read(p) }.getOrNull() } }
+    }
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(250)
@@ -394,7 +399,7 @@ fun NowPlaying(
                 if (track != null) ArtImage(ArtKey.Track(track.id), track.album.ifBlank { track.displayTitle }, Modifier.fillMaxSize(), large = true, radius = 22.dp)
                 else Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(c.surface2))
             }
-            val artwork: @Composable (Modifier) -> Unit = { m ->
+            val pager: @Composable (Modifier) -> Unit = { m ->
                 // swipe the artwork like a pager: the neighbour comes in beside it (see TrackSwipe)
                 Box(m.then(with(swipe) { Modifier.measure(24.dp, density) })
                     .trackSwipe(swipe, ui, t?.id) { if (hapticsOn) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }) {
@@ -414,6 +419,14 @@ fun NowPlaying(
                             compositingStrategy = CompositingStrategy.ModulateAlpha
                         })
                     }
+                }
+            }
+            // the lyrics take the artwork's place while they are on and the track has them (no clipping: the artwork's
+            // glow and a swiped neighbour reach past its edges)
+            val artwork: @Composable (Modifier) -> Unit = { m ->
+                AnimatedContent(if (ui.lyricsOn) lyrics else null, m, contentKey = { it != null }, label = "lyrics",
+                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) using SizeTransform(clip = false) }) { l ->
+                    if (l != null) LyricsPanel(l, ui, accent, Modifier.fillMaxSize()) else pager(Modifier.fillMaxSize())
                 }
             }
             val controls: @Composable ColumnScope.() -> Unit = {
@@ -468,10 +481,15 @@ fun NowPlaying(
                 Spacer(Modifier.weight(0.3f))
                 // actions
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
-                    ActionItem(TfIcons.Eq, if (eq.on) (eq.preset ?: "EQ") else "EQ", eq.on, accent, onEq)
-                    ActionItem(TfIcons.Queue, "Queue", false, accent, onQueue)
-                    ActionItem(TfIcons.Timer, sleep?.let { "$it min" } ?: "Timer", sleep != null, accent, onTimer)
-                    ActionItem(TfIcons.More, "More", false, accent, onMore)
+                    val item = Modifier.weight(1f, fill = false)   // 76 dp each where five fit, narrower where not
+                    ActionItem(TfIcons.Eq, if (eq.on) (eq.preset ?: "EQ") else "EQ", eq.on, accent, item, onClick = onEq)
+                    ActionItem(TfIcons.Lyrics, "Lyrics", ui.lyricsOn && lyrics != null, accent, item, enabled = lyrics != null,
+                        action = when { lyrics == null -> "No lyrics in this file"; ui.lyricsOn -> "Hide lyrics"; else -> "Show lyrics" }) {
+                        ui.lyricsOn = !ui.lyricsOn
+                    }
+                    ActionItem(TfIcons.Queue, "Queue", false, accent, item, onClick = onQueue)
+                    ActionItem(TfIcons.Timer, sleep?.let { "$it min" } ?: "Timer", sleep != null, accent, item, onClick = onTimer)
+                    ActionItem(TfIcons.More, "More", false, accent, item, onClick = onMore)
                 }
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -530,12 +548,14 @@ private fun ToggleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 }
 
 @Composable
-private fun ActionItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, accent: Color, onClick: () -> Unit) {
+private fun ActionItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, accent: Color,
+                       modifier: Modifier = Modifier, enabled: Boolean = true, action: String = label, onClick: () -> Unit) {
     val c = Tf.colors
-    Column(Modifier.width(76.dp).clip(RoundedCornerShape(12.dp)).tfClickable(label = label, onClick = onClick).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Icon(icon, null, Modifier.size(24.dp), tint = if (on) accent else c.textSecondary)
-        T(label, Tf.type.caption.copy(fontSize = 11.sp), if (on) accent else c.textSecondary)
+    val tint = when { on -> accent; enabled -> c.textSecondary; else -> c.textSecondary.copy(alpha = 0.38f) }
+    Column(modifier.width(76.dp).clip(RoundedCornerShape(12.dp)).tfClickable(enabled = enabled, label = action, onClick = onClick)
+        .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Icon(icon, null, Modifier.size(24.dp), tint = tint)
+        T(label, Tf.type.caption.copy(fontSize = 11.sp), tint)
     }
 }
 

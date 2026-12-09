@@ -59,6 +59,9 @@ internal object Native {
     /** The embedded front cover (JPEG/PNG bytes as stored), or null. */
     external fun extractCover(path: ByteArray, fd: Int): ByteArray?
 
+    /** Every lyrics tag's text (UTF-8 bytes), the audio stream's first; null when the file cannot be opened. */
+    external fun lyrics(path: ByteArray, fd: Int): Array<ByteArray>?
+
     /** A decoder handle, or 0 with the AVERROR in err[0]. fd < 0: use path. */
     external fun open(path: ByteArray, fd: Int, outRate: Int, maxRate: Int, quality: Int, info: LongArray, err: IntArray): Long
     external fun setGain(handle: Long, linear: Float)

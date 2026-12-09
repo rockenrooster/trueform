@@ -31,6 +31,8 @@ class PlayerUi(private val g: AppGraph, scope: CoroutineScope) : Player.Listener
     var hasMedia by mutableStateOf(false); private set
     var durationMs by mutableLongStateOf(0L); private set
     var isRemote by mutableStateOf(false); private set
+    /** Lyrics in the artwork's place on Now Playing, for tracks that have them; kept while the app runs. */
+    var lyricsOn by mutableStateOf(false)
     private var anchorPos = 0L
     private var anchorAt = 0L
 
