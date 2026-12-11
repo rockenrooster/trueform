@@ -139,7 +139,8 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
             S.syncLog.key -> scope.launch {
                 val lines = withContext(Dispatchers.IO) { g.sync.logLines() }
                 val fmt = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault())
-                actions.sheet(SheetKind.Message("Sync log", lines.joinToString("\n") { "${fmt.format(it.first)}  ${it.second}" }.ifEmpty { "Nothing yet." }))
+                actions.sheet(SheetKind.Message("Sync log", lines.joinToString("\n") { "${fmt.format(it.first)}  ${it.second}" }.ifEmpty { "Nothing yet." },
+                    copy = lines.isNotEmpty()))
             }
             S.openEqualizer.key -> actions.open(Dest.Equalizer)
             S.rescan.key -> g.scanner.request(asked = true)

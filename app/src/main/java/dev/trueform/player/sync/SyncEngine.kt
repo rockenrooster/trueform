@@ -523,7 +523,9 @@ class SyncEngine(
             api.download(lib.id, r.path, tmp) { got -> _state.update { it.copy(progress = Progress(i, n, before + had + got, total, r.path)) } }
             if (tmp.length() != r.size || sha256(tmp) != r.sha) {
                 tmp.delete()
-                log("${r.path} arrived damaged or changed on the PC meanwhile; trying again next time")
+                // Before Cloudform 0cabf9a, a song edited with its date kept stayed listed with its old checksum, and
+                // this happened on every run until the PC read it again.
+                log("${r.path}: the copy doesn't match the PC's checksum (changed on the PC, or damaged on the way); trying again next time")
                 return false
             }
             val target = File(root, r.path)

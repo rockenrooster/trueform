@@ -696,3 +696,15 @@ they edited on the PC with the file dates kept never reached the phone.
   New debug command `track --es path <file>` (title and tag state of one row) and `scan --ez asked true`.
 - Not checked: the owner's real library (Cloudform reads every music file once after the update, at background
   priority); a phone.
+
+## Follow-up — "arrived damaged" on every sync; logs can be copied (2026-12-10, later)
+
+- The owner's sync log said songs "arrived damaged" on every run. A read-only check of the PC's music index (a copy of
+  Cloudform's cache database) against the files: 39 of 744 songs, all in the album being worked on, were listed with
+  a checksum their file no longer had, at the same size and date: edits made with the dates kept, before Cloudform
+  0cabf9a. The phone downloaded each one every run and refused it. Cloudform 0.1.77 reads every music file once after
+  the update, which lists them with their real checksums. The log line now says what was checked ("the copy doesn't
+  match the PC's checksum (changed on the PC, or damaged on the way)").
+- Sync log and Cast log: a Copy button beside the title (a long log fills the half-open sheet, so a button under it
+  would be out of sight); "Copied" confirms it. Every message sheet's text can be selected with a long press. Checked
+  on the emulator: the copied log pasted into a text field.

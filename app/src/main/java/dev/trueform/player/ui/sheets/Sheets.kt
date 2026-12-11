@@ -99,8 +99,9 @@ sealed interface SheetKind {
     data object Update : SheetKind
     /** Delete files or folders of the phone; synced ones may go from the PC too (docs/plan/12-sync.md section 2). */
     data class Delete(val paths: List<String>, val title: String, val sub: String) : SheetKind
-    /** Text, scrollable when long, with an optional action button. */
-    data class Message(val title: String, val body: String, val button: String? = null, val onButton: (() -> Unit)? = null) : SheetKind
+    /** Text, scrollable when long and selectable, with an optional action button; [copy]: a Copy button (logs). */
+    data class Message(val title: String, val body: String, val button: String? = null, val copy: Boolean = false,
+                       val onButton: (() -> Unit)? = null) : SheetKind
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -131,9 +132,22 @@ fun SheetHost(kind: SheetKind, ui: PlayerUi, actions: UiActions) {
                 SheetKind.Update -> UpdateSheet(actions)
                 is SheetKind.Delete -> dev.trueform.player.ui.sync.DeleteSheet(kind.paths, kind.title, kind.sub, actions)
                 is SheetKind.Message -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    T(kind.title, Tf.type.title)
+                    // Copy beside the title: a long log fills the half-open sheet, and a button under it would be hidden
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    var copied by remember(kind) { mutableStateOf(false) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        T(kind.title, Tf.type.title, modifier = Modifier.weight(1f))
+                        if (kind.copy) PillButton(if (copied) "Copied" else "Copy", if (copied) TfIcons.Check else null, primary = !copied) {
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                .setPrimaryClip(android.content.ClipData.newPlainText(kind.title, kind.body))
+                            copied = true
+                        }
+                    }
                     Box(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                        T(kind.body, Tf.type.body, c.textSecondary, maxLines = Int.MAX_VALUE)
+                        // a long press selects part of it
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            T(kind.body, Tf.type.body, c.textSecondary, maxLines = Int.MAX_VALUE)
+                        }
                     }
                     if (kind.button != null) PillButton(kind.button, null, primary = true) { kind.onButton?.invoke(); actions.closeSheet() }
                 }

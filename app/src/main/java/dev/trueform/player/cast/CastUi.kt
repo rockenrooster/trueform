@@ -76,7 +76,7 @@ object CastUi {
             }
             S.castLog.key -> actions.sheet(SheetKind.Message("Cast log",
                 cast?.log?.lines()?.takeLast(300)?.reversed()?.joinToString("\n")?.ifEmpty { null } ?: "Nothing yet.",
-                "Share") { Logs.runAction(g, S.exportLogs.key, context) })
+                "Share", copy = true) { Logs.runAction(g, S.exportLogs.key, context) })
             else -> return false
         }
         return true
