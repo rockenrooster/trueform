@@ -199,8 +199,7 @@ private fun ScanLine(p: Scanner.Progress) {
         Box(Modifier.fillMaxWidth().height(2.dp).background(c.surface3)) {
             Box(Modifier.fillMaxWidth(if (p.phase == Scanner.Phase.WALKING) 0.15f else frac.coerceIn(0.02f, 1f)).height(2.dp).background(c.accent))
         }
-        T(if (p.phase == Scanner.Phase.WALKING) "Looking for music · ${p.found} files" else "Reading tags ${p.probed} / ${p.toProbe}",
-            Tf.type.caption, c.textSecondary, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        T(p.text(), Tf.type.caption, c.textSecondary, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     }
 }
 

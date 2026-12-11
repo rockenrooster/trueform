@@ -671,3 +671,28 @@ Plan: `docs/plan/12-sync.md` (the owner's answers in its section 12). The PC sid
 - Not checked: frame times on a phone (the panel draws into a layer of its own for the faded edges); TalkBack.
 - Found, not changed: with the phone on its side, the bottom row (EQ, Lyrics, Queue, Timer, More) gets no room on a
   phone the size of a Pixel 7 and is not drawn (the column of controls is taller than the screen).
+
+## Follow-up — rescans that say what they do; tag edits that keep the file's date (2026-12-10)
+
+The owner found two bugs: Rescan now and Full rescan gave no sign of doing anything, and songs whose tags and artwork
+they edited on the PC with the file dates kept never reached the phone.
+
+- Rescan now / Full rescan: their rows show the scan as it runs ("Looking for music · N files", "Reading tags x / y",
+  with a spinner), then what the last scan found ("Last: 8:02 PM · 4 new, 21 removed"); a snackbar says it when a scan
+  asked for there ends. They start at once instead of after the 2 s debounce. Found on the way: requests went through a
+  conflated channel of flags, so a quick request (sync, Android's media observer) arriving behind a Full rescan
+  replaced it, and the full one never ran; the flags are merged now. Full rescan also looks every picture up again
+  (an edited cover keeps the size and date as often as an edited tag), and pictures held in memory are dropped after
+  any scan that read tags.
+- Music sync: a file sync replaces is marked for reading again (tags, artwork, waveform). The copy gets the PC's date
+  back and often keeps its size, so the scanner's size-and-date check kept the old tags even once the new file was
+  here. Cloudform (`0cabf9a`, pushed): the music index notices a change by the file's NTFS ChangeTime too, keeps the
+  old checksum listed while it reads the file again (before, a changed file dropped out of a listing from scratch, and
+  a phone could take its copy for one deleted on the PC), and reads every file once after the update; "Read again" on
+  its Music sync page re-reads a whole library.
+- Checked on the emulator (`Trueform_API35`, port 5590): the two rows during and after a Full rescan and a Rescan, and
+  their snackbars; `scripts/sync-emulator.sh` against Cloudform `0cabf9a`, all passed, with a new step: an MP3's title
+  edited on the PC inside its tag's padding and its date put back reaches the phone, and TrueForm shows the new title.
+  New debug command `track --es path <file>` (title and tag state of one row) and `scan --ez asked true`.
+- Not checked: the owner's real library (Cloudform reads every music file once after the update, at background
+  priority); a phone.

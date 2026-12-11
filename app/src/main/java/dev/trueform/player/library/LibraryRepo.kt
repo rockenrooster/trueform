@@ -215,6 +215,16 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         db.writableDatabase.update("tracks", Db.values("path" to to, "file_name" to to.substringAfterLast('/')), "path = ?", arrayOf(from))
     }
 
+    /**
+     * Music sync replaced a file with the PC's newer copy: its tags, artwork and waveform are read again at the next scan.
+     * The copy keeps the PC's file date, and an edit made with the date kept often keeps the size too, so the scanner's
+     * size-and-date check alone would keep the old tags.
+     */
+    fun contentChanged(path: String) = db.tx {
+        delete("waveforms", "track_id IN (SELECT id FROM tracks WHERE path = ?)", arrayOf(path))
+        update("tracks", Db.values("meta_state" to 0, "exact_frames" to null, "art_hash" to null), "path = ?", arrayOf(path))
+    }
+
     /** A folder's picture changed (music sync added or replaced it): its tracks look their artwork up again. */
     fun forgetArt(dir: String) {
         db.writableDatabase.execSQL("UPDATE tracks SET art_hash = NULL WHERE path LIKE ? ESCAPE '\\' AND path NOT LIKE ? ESCAPE '\\'",

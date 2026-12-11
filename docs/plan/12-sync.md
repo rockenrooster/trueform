@@ -85,7 +85,10 @@ Music libraries set up on the PC,                      one phone folder per chos
    a change sequence number, and tombstones for deleted paths. Images count only while their folder holds audio; a
    folder that gains its first or loses its last audio file updates its images' entries. Hashes are computed once per
    file in the background and carried over on renames by the existing identity rules (file ids, or size and mtime on
-   drive pools). A file enters the change feed once it is hashed, so every entry has a hash; the first indexing shows
+   drive pools). A file is read again when its size, mtime or NTFS ChangeTime changes: tag editors that keep the
+   file's date (and fit the edit into the tag's padding) change only the ChangeTime (2026-12-10). The old hash stays
+   published until the new one is known; a re-read that finds the hash, size and mtime unchanged spends no sequence
+   number. "Read again" on Cloudform's Music sync page re-reads every file of a library the same way. A file enters the change feed once it is hashed, so every entry has a hash; the first indexing shows
    its progress on the health page and on the phone. A cache rebuild changes `cache_id`: phones start over and
    re-adopt by hash, nothing downloads again.
    - SHA-256 rather than Cloudform's BLAKE3: Android has SHA-256 built in and hardware-accelerated; BLAKE3 would need

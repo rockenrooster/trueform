@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -45,6 +46,7 @@ import androidx.media3.common.util.UnstableApi
 import dev.trueform.player.AppGraph
 import dev.trueform.player.BuildConfig
 import dev.trueform.player.audio.NativeDecoder
+import dev.trueform.player.library.Scanner
 import dev.trueform.player.settings.Action
 import dev.trueform.player.settings.Category
 import dev.trueform.player.settings.Choice
@@ -140,8 +142,8 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
                 actions.sheet(SheetKind.Message("Sync log", lines.joinToString("\n") { "${fmt.format(it.first)}  ${it.second}" }.ifEmpty { "Nothing yet." }))
             }
             S.openEqualizer.key -> actions.open(Dest.Equalizer)
-            S.rescan.key -> g.scanner.request()
-            S.fullRescan.key -> g.scanner.request(full = true)
+            S.rescan.key -> g.scanner.request(asked = true)
+            S.fullRescan.key -> g.scanner.request(full = true, asked = true)
             S.allFilesAccess.key -> ctx.startActivity(Intent(AndroidSettings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
             S.outputProfiles.key -> actions.sheet(SheetKind.Message("Output profiles",
                 g.dsp.profiles().joinToString("\n") { it.second.ifBlank { it.first } }.ifEmpty { "No outputs remembered yet." }))
@@ -218,11 +220,33 @@ private fun SettingItem(g: AppGraph, s: Setting<*>, onEdit: (Setting<*>) -> Unit
         is Number -> SettingRow(s.title, "${g.settings[s]} ${s.unit}" + (s.summary?.let { "  ·  $it" } ?: ""), onLongClick = reset) { onEdit(s) }
         is Decibels -> SettingRow(s.title, "%+.1f dB".format(g.settings[s]), onLongClick = reset) { onEdit(s) }
         is Text -> SettingRow(s.title, s.summary, onLongClick = reset) { onEdit(s) }
-        is Action -> SettingRow(s.title, s.summary) { onAction(s) }
+        is Action -> if (s.key == S.rescan.key || s.key == S.fullRescan.key) ScanRow(g, s, onAction) else SettingRow(s.title, s.summary) { onAction(s) }
         is Info -> SettingRow(s.title, AppInfo.value(g, s.key))
         else -> Unit
     }
     @Suppress("UNUSED_EXPRESSION") c
+}
+
+/** Rescan now / Full rescan: what the scan is doing, then what the last one found (the snackbar says it too). */
+@Composable
+private fun ScanRow(g: AppGraph, s: Action, onAction: (Action) -> Unit) {
+    val full = s.key == S.fullRescan.key
+    val p by g.scanner.progress.collectAsState()
+    val queued by g.scanner.queued.collectAsState()
+    val last by g.scanner.last.collectAsState()
+    val running = p.phase != Scanner.Phase.IDLE && p.full == full
+    val waiting = queued == full
+    val status = when {
+        running -> p.text()
+        waiting -> if (p.phase == Scanner.Phase.IDLE) "Starting…" else "Starts when the scan running now ends"
+        else -> last?.takeIf { it.full == full }?.let {
+            "Last: ${android.text.format.DateUtils.formatSameDayTime(it.at, System.currentTimeMillis(),
+                java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)} · ${it.text()}"
+        }
+    }
+    SettingRow(s.title, status ?: s.summary, trailing = {
+        if (running || waiting) CircularProgressIndicator(Modifier.size(20.dp), color = Tf.colors.accent, strokeWidth = 2.dp)
+    }) { onAction(s) }
 }
 
 @Suppress("UNCHECKED_CAST")

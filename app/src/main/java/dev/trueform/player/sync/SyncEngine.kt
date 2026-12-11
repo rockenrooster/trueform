@@ -537,6 +537,7 @@ class SyncEngine(
             runCatching { target.setLastModified(r.mtime) }
             db.putLocal(lib.id, Local(r.path, target.length(), target.lastModified(), r.sha))
             if (SyncPlanner.isArt(target.name)) library.forgetArt(target.parent ?: "")
+            else library.contentChanged(target.path)   // a replaced copy: same date, often same size; tags read again
             return true
         } catch (e: SyncApi.HttpError) {
             log("${r.path}: ${e.message}")   // gone from the PC meanwhile: the next run catches up
@@ -666,6 +667,7 @@ class SyncEngine(
             db.dropLocal(lib.id, d.path)
             download(lib, File(lib.folder), r, 0, 1, 0, r.size)
         }
+        scanner.request()
     }
 
     /** "Delete on PC too" for files deleted here: to the PC's Trash; [Undo] puts them back on the PC. */

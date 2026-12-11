@@ -106,7 +106,11 @@ Single entry point `Scanner.request(reason, full = false)`; requests are debounc
 
 Triggers: first grant; app start if the setting "Scan on start" is on (default on); a `ContentObserver` on
 `MediaStore.Audio.Media.EXTERNAL_CONTENT_URI` if "Watch for new music" is on (default on, debounced 5 s); pull to
-refresh in the library; "Rescan" and "Full rescan" (re-probes everything) in settings; root list changes.
+refresh in the library; "Rescan" and "Full rescan" (re-probes everything and looks every picture up again) in
+settings; root list changes; music sync replacing a file (it marks the row `metaState = 0` and clears `exactFrames`,
+`artHash` and its waveform, because the copy keeps the PC's date and often its size). Requests are merged (a full one
+is never lost behind a quick one); a scan asked for in Settings starts at once, its row shows the progress and then
+what the last scan found, and a snackbar reports it when it ends.
 
 `// ponytail: every scan stats every file (a few seconds per 20k files); cache directory mtimes if libraries above
 50k files make that slow.`

@@ -55,7 +55,7 @@ class AppGraph(val app: Application) {
     val settings = Settings(app)
     val db by lazy { Db(app) }
     val library by lazy { LibraryRepo(db, settings) }
-    val scanner by lazy { Scanner(app, db, library, settings, io) }
+    val scanner by lazy { Scanner(app, db, library, settings, io).also { it.onReread = { artwork.forgetMemory() } } }
     val artwork by lazy { Artwork(app, library, settings) }
     val dsp by lazy { DspController(app, settings, main) }
     val localDsp by lazy { DspChain { dsp.params } }

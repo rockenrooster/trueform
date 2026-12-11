@@ -49,7 +49,7 @@ object S {
     val scanOnStart = Toggle("scan_on_start", true, LIBRARY, "Scan on start", "Look for new and changed files when the app opens", "rescan")
     val watchMusic = Toggle("watch_music", true, LIBRARY, "Watch for new music", "Rescan when Android reports new audio files", "rescan new")
     val rescan = Action("rescan", LIBRARY, "Rescan now", "Find new, changed and removed files", "scan")
-    val fullRescan = Action("full_rescan", LIBRARY, "Full rescan", "Read every file's tags again", "scan tags")
+    val fullRescan = Action("full_rescan", LIBRARY, "Full rescan", "Read every file's tags and artwork again", "scan tags artwork")
     val allFilesAccess = Action("all_files", LIBRARY, "All files access", "Needed for folders with .nomedia and for APE, WavPack, DSD files", "permission storage")
     val minDurationSec = Number("min_duration", 0, LIBRARY, "Ignore tracks shorter than", 0..120, 5, "s", "0 = keep everything", "short", Applies.RESCAN)
     val folderSort = Choice("folder_sort", FolderSort.FILE_NAME, LIBRARY, "Sort songs in folders by", FolderSort.entries, { it.label }, keywords = "order")

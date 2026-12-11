@@ -164,6 +164,7 @@ private fun Main(g: AppGraph) {
     val snackbar = remember { SnackbarHostState() }
     val holder = rememberSaveableStateHolder()
     LaunchedEffect(Unit) { g.queue.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(Unit) { g.scanner.finished.collect { snackbar.showSnackbar(it.message()) } }   // Rescan now / Full rescan
     // Music sync: Undo for deletes, and a pairing link the camera opened (docs/plan/12-sync.md 6.3)
     LaunchedEffect(Unit) {
         g.sync.undoOffers.collect { u ->

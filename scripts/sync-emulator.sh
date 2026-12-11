@@ -159,6 +159,29 @@ indexed; OUT=$(run_sync)
 [[ $(psha "$PHONE/$V") == $(sha "$M/$V") ]] || fail "an edit on the PC: $OUT"
 pass "an edit on the PC arrives"
 
+# Edited on the PC with the file's size and date kept (a tag editor that keeps the date, the new title in the tag's
+# padding): the PC notices by the file's ChangeTime, the phone's copy is replaced and TrueForm reads its tags again.
+D="Drafts/01 Draft.mp3"; mkdir -p "$M/Drafts"
+python -c "
+import sys
+t=b'\x00Draft take'; fr=b'TIT2'+len(t).to_bytes(4,'big')+b'\x00\x00'+t; body=fr+b'\x00'*512; n=len(body)
+open(sys.argv[2],'wb').write(b'ID3\x03\x00\x00'+bytes([(n>>21)&127,(n>>14)&127,(n>>7)&127,n&127])+body+open(sys.argv[1],'rb').read())
+" "$CORPUS/gap_a.mp3" "$M/$D"
+# TrueForm's title for the copy, waited for (the scan after a run is debounced, then reads tags)
+title() { local t=""; for _ in $(seq 1 30); do t=$(cmd track --es path "$PHONE/$D" | J "print(d['title'])" | tr -d '\r')
+  [[ $t == "$1" ]] && return; sleep 1; done; fail "TrueForm's title for $D: '$t', not '$1'"; }
+indexed; run_sync >/dev/null
+title "Draft take"
+python -c "
+import os,sys
+p=sys.argv[1]; st=os.stat(p); b=open(p,'rb').read(); assert b.count(b'Draft take')==1
+open(p,'r+b').write(b.replace(b'Draft take',b'Final take')); os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+" "$M/$D"
+for _ in $(seq 1 15); do sleep 2; OUT=$(run_sync); [[ $(psha "$PHONE/$D") == $(sha "$M/$D") ]] && break; done
+[[ $(psha "$PHONE/$D") == $(sha "$M/$D") ]] || fail "an edit that kept the size and date: $OUT"
+title "Final take"
+pass "an edit on the PC that kept the file's size and date arrives, and TrueForm reads its tags again"
+
 # The rest of Review (plan section 2): keep on this phone only, put back, keep off this phone, send a changed copy.
 uniq() { python -c "import os,sys; open(sys.argv[2],'wb').write(open(sys.argv[1],'rb').read()+os.urandom(16))" "$1" "$2"; }   # a copy with its own checksum
 uniq "$F3" "$WORK/a.ogg"; sh "mkdir -p '$PHONE/Phone Only'"; push "$WORK/a.ogg" "$PHONE/Phone Only/a.ogg"

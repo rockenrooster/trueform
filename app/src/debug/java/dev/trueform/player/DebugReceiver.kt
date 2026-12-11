@@ -65,7 +65,8 @@ class DebugReceiver : BroadcastReceiver() {
                 withContext(Dispatchers.IO) { g.library.setScanRoots(paths.map { LibraryRepo.Root(it, true) }) }
                 g.scanner.request()
             }
-            "scan" -> g.scanner.request(i.getBooleanExtra("full", false))
+            "scan" -> g.scanner.request(i.getBooleanExtra("full", false), i.getBooleanExtra("asked", false))   // asked: as from Settings
+            "track" -> {}   // --es path <file>: its row in the library (trackDump)
             "play_path" -> {
                 g.controller()   // binds the service, so the session and the notification exist
                 val path = (i.getStringExtra("path") ?: return null).trimEnd('/')
@@ -196,7 +197,19 @@ class DebugReceiver : BroadcastReceiver() {
             "sync_unpair" -> g.sync.unpair()
             else -> Log.w(TAG, "unknown command $cmd")
         }
-        return if (cmd.startsWith("sync")) syncDump(g) else if (cmd != "render") dump(g) else null
+        return when {
+            cmd.startsWith("sync") -> syncDump(g)
+            cmd == "track" -> trackDump(g, i.getStringExtra("path") ?: "")
+            cmd != "render" -> dump(g)
+            else -> null
+        }
+    }
+
+    private suspend fun trackDump(g: AppGraph, path: String): String {
+        val t = withContext(Dispatchers.IO) { g.library.trackByPath(path) }
+        val o = JSONObject().put("path", path).put("found", t != null).put("title", t?.title ?: "").put("metaState", t?.metaState ?: -1)
+        Log.i(TAG, o.toString())
+        return o.toString()
     }
 
     private suspend fun syncDump(g: AppGraph): String {
@@ -233,6 +246,7 @@ class DebugReceiver : BroadcastReceiver() {
             .put("underruns", g.underruns).put("sinkFrames", g.sink.framesThisStream)
             .put("library", counts).put("scan", "${scan.phase} ${scan.found} ${scan.probed}/${scan.toProbe}")
             .put("scanMs", "${g.scanner.lastTimings.first}/${g.scanner.lastTimings.second}")
+            .put("scanLast", g.scanner.last.value?.let { "${if (it.full) "full" else "quick"}: ${it.text()}" } ?: "")
             .put("eqOn", g.dsp.state.value.on).put("preampDb", g.localDsp.preampDb)
             .put("cast", g.cast?.state?.value?.let { "${it.phase} ${it.device ?: ""}".trim() } ?: "unavailable")
             .put("remote", g.cast?.isRemote == true)

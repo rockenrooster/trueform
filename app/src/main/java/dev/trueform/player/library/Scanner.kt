@@ -12,10 +12,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /** A storage volume the user can pick folders on. */
@@ -49,7 +53,7 @@ object StorageRoots {
 /**
  * Finds audio files under the chosen folders and keeps the database in step (docs/plan/03-library-scanner.md T3).
  * Phase A walks the folders and makes the library browsable; phase B reads tags with three probes in parallel.
- * Requests are debounced and run one at a time.
+ * Requests are debounced and run one at a time; one asked for in Settings starts at once and reports what it found.
  */
 class Scanner(
     private val context: Context,
@@ -59,38 +63,90 @@ class Scanner(
     scope: CoroutineScope,
 ) {
     enum class Phase { IDLE, WALKING, READING_TAGS }
-    data class Progress(val phase: Phase = Phase.IDLE, val found: Int = 0, val probed: Int = 0, val toProbe: Int = 0)
+    data class Progress(val phase: Phase = Phase.IDLE, val found: Int = 0, val probed: Int = 0, val toProbe: Int = 0,
+                        val full: Boolean = false) {
+        fun text() = if (phase == Phase.WALKING) "Looking for music · $found files" else "Reading tags $probed / $toProbe"
+    }
+
+    /** What one scan found, for Settings and the snackbar. [problem]: the scan could not run, in plain words. */
+    data class Summary(val full: Boolean, val at: Long, val added: Int = 0, val changed: Int = 0, val moved: Int = 0,
+                       val removed: Int = 0, val tagsRead: Int = 0, val unreadable: Int = 0, val missingFolders: Int = 0,
+                       val problem: String? = null) {
+        fun text(): String {
+            problem?.let { return it }
+            fun n(k: Int, one: String) = "%,d %s".format(k, if (k == 1) one else "${one}s")
+            val parts = ArrayList<String>()
+            if (added > 0) parts += "%,d new".format(added)
+            if (changed > 0) parts += "%,d changed".format(changed)
+            if (moved > 0) parts += "%,d moved".format(moved)
+            if (removed > 0) parts += "%,d removed".format(removed)
+            if (full) parts += "tags read again for ${n(tagsRead, "file")}"
+            if (unreadable > 0) parts += "${n(unreadable, "file")} couldn't be read"
+            if (missingFolders > 0) parts += "${n(missingFolders, "music folder")} not available"
+            return parts.joinToString(", ").ifEmpty { "no new, changed or removed files" }.replaceFirstChar { it.uppercase() }
+        }
+
+        /** The snackbar's line when a scan asked for in Settings ends. */
+        fun message() = if (problem != null) problem else (if (full) "Full rescan done. " else "Rescan done. ") + text()
+    }
 
     private val _progress = MutableStateFlow(Progress())
     val progress: StateFlow<Progress> = _progress
+    private val _queued = MutableStateFlow<Boolean?>(null)
+    /** A scan asked for in Settings, waiting for the one running now: true full, false quick, null none. */
+    val queued: StateFlow<Boolean?> = _queued
+    private val _last = MutableStateFlow<Summary?>(null)
+    /** The last finished scan, whoever asked for it. */
+    val last: StateFlow<Summary?> = _last
+    private val _finished = MutableSharedFlow<Summary>(extraBufferCapacity = 2)
+    /** Scans asked for in Settings, when they end. */
+    val finished: SharedFlow<Summary> = _finished
+    /** Tags were read again: pictures held in memory may be out of date (AppGraph points it at the artwork). */
+    @Volatile var onReread: (() -> Unit)? = null
     /** Wall-clock milliseconds of the last finished phases, for PROGRESS.md: walk, tags. */
     @Volatile var lastTimings: Pair<Long, Long> = 0L to 0L
 
-    private val requests = Channel<Boolean>(Channel.CONFLATED)
+    // What was asked for is kept here and only the wake-up goes through the channel: a conflated channel of flags
+    // kept the last one only, so a quick scan asked for behind a full one (sync, Android's media observer) dropped it.
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val wantFull = AtomicBoolean(false)
+    private val wantAsked = AtomicBoolean(false)
     private val breadcrumbDir = File(context.filesDir, "probing").apply { mkdirs() }
 
     init {
         scope.launch(Dispatchers.IO) {
             markCrashedProbes()
-            var full = false
-            for (f in requests) {
-                full = full || f
-                delay(DEBOUNCE_MS)
-                requests.tryReceive().getOrNull()?.let { full = full || it }
-                try {
+            for (w in wake) {
+                // A burst of requests (an album copied, a sync) makes one scan; one asked for in Settings starts now.
+                val until = System.currentTimeMillis() + DEBOUNCE_MS
+                while (!wantAsked.get() && System.currentTimeMillis() < until) delay(100)
+                wake.tryReceive()
+                _queued.value = null
+                val full = wantFull.getAndSet(false)
+                val asked = wantAsked.getAndSet(false)
+                _progress.value = Progress(Phase.WALKING, full = full)
+                val summary = try {
                     run(full)
                 } catch (t: Throwable) {
                     Log.e(TAG, "scan failed", t)
+                    Summary(full, System.currentTimeMillis(), problem = "The scan stopped: ${t.message ?: t.javaClass.simpleName}")
                 } finally {
-                    full = false
                     _progress.value = Progress()
                 }
+                _last.value = summary
+                if (asked) _finished.tryEmit(summary)
             }
         }
     }
 
-    fun request(full: Boolean = false) {
-        requests.trySend(full)
+    /** A scan soon; [full] reads every file's tags again; [asked]: from Settings, so it starts now and reports. */
+    fun request(full: Boolean = false, asked: Boolean = false) {
+        if (full) wantFull.set(true)
+        if (asked) {
+            wantAsked.set(true)
+            _queued.update { (it ?: false) || full }
+        }
+        wake.trySend(Unit)
     }
 
     // --- the scan --------------------------------------------------------------------------------------------------
@@ -98,11 +154,10 @@ class Scanner(
     private data class Found(val path: String, val name: String, val dir: String, val size: Long, val mtime: Long)
     private data class Known(val id: Long, val path: String, val name: String, val size: Long, val mtime: Long, val folderId: Long)
 
-    private suspend fun run(full: Boolean) {
+    private suspend fun run(full: Boolean): Summary {
         val roots = repo.scanRoots()
-        if (roots.isEmpty()) return
         val t0 = System.currentTimeMillis()
-        _progress.value = Progress(Phase.WALKING)
+        if (roots.isEmpty()) return Summary(full, t0, problem = "No music folders yet: choose them under Music folders.")
 
         val included = roots.filter { it.included }
         val readable = included.filter { File(it.path).let { f -> f.isDirectory && f.canRead() } }.map { it.path }
@@ -112,7 +167,7 @@ class Scanner(
         val found = HashMap<String, Found>()
         val visited = HashSet<String>()
         for (root in readable) walk(File(root), roots, found, visited)
-        _progress.value = Progress(Phase.WALKING, found = found.size)
+        _progress.value = Progress(Phase.WALKING, found = found.size, full = full)
 
         val known = HashMap<String, Known>()
         db.query("SELECT id, path, file_name, size, mtime, folder_id FROM tracks") {
@@ -178,14 +233,19 @@ class Scanner(
         // Phase B: tags
         val pending = db.query(if (full) "SELECT id, path FROM tracks WHERE available = 1" else
             "SELECT id, path FROM tracks WHERE meta_state = 0 AND available = 1") { it.getLong(0) to it.getString(1) }
-        if (pending.isNotEmpty()) probeAll(pending)
+        // A full rescan looks every picture up again too (an edited cover keeps the file's size and date as often as an
+        // edited tag); pictures that did not change find their cache files again by their checksum.
+        if (full) db.writableDatabase.execSQL("UPDATE tracks SET art_hash = NULL WHERE available = 1")
+        val unreadableFiles = if (pending.isNotEmpty()) probeAll(pending) else 0
         val minMs = settings[S.minDurationSec] * 1000L
         if (minMs > 0) db.writableDatabase.delete("tracks", "meta_state = 1 AND duration_ms < ?", arrayOf(minMs.toString()))
         rebuildFolders(unreadable)
         db.changed(Db.Group.TRACKS, Db.Group.FOLDERS)
+        if (pending.isNotEmpty() || full) onReread?.invoke()
         val t2 = System.currentTimeMillis()
         lastTimings = (t1 - t0) to (t2 - t1)
         Log.i(TAG, "tags: ${pending.size} files in ${t2 - t1} ms")
+        return Summary(full, t2, reallyAdded.size, changed.size, moves.size, reallyGone.size, pending.size, unreadableFiles, unreadable.size)
     }
 
     private fun walk(dir: File, roots: List<LibraryRepo.Root>, out: HashMap<String, Found>, visited: HashSet<String>) {
@@ -300,10 +360,12 @@ class Scanner(
         }
     }
 
-    private suspend fun probeAll(pending: List<Pair<Long, String>>) = coroutineScope {
+    /** Reads the tags of [pending]; answers how many files could not be read. */
+    private suspend fun probeAll(pending: List<Pair<Long, String>>): Int = coroutineScope {
         val next = AtomicInteger(0)
         val done = AtomicInteger(0)
-        _progress.value = Progress(Phase.READING_TAGS, found = _progress.value.found, probed = 0, toProbe = pending.size)
+        val failed = AtomicInteger(0)
+        _progress.value = _progress.value.copy(phase = Phase.READING_TAGS, probed = 0, toProbe = pending.size)
         val workers = (0 until PROBES).map { w ->
             launch(Dispatchers.IO) {
                 val crumb = File(breadcrumbDir, "w$w")
@@ -331,6 +393,7 @@ class Scanner(
                         )
                     } catch (e: Exception) {
                         Log.w(TAG, "probe failed: $path: ${e.message}")
+                        failed.incrementAndGet()
                         Db.values("meta_state" to 2)
                     }
                     crumb.delete()
@@ -344,6 +407,7 @@ class Scanner(
         }
         workers.forEach { it.join() }
         _progress.value = _progress.value.copy(probed = done.get())
+        failed.get()
     }
 
     /** One file outside the library ("open with"): a row without a folder, tags read now. Null when unreadable. */

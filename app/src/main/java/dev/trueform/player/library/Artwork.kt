@@ -80,6 +80,9 @@ class Artwork(private val context: Context, private val repo: LibraryRepo, priva
         return folder.coverTrackId?.let { trackFile(it, size) }
     }
 
+    /** Tags were read again (a scan, a file sync replaced): pictures held in memory are looked up again on next use. */
+    fun forgetMemory() = memory.evictAll()
+
     fun clear() {
         memory.evictAll()
         dir.listFiles()?.forEach { it.delete() }
