@@ -739,7 +739,8 @@ they edited on the PC with the file dates kept never reached the phone.
 
 ## Follow-up — UI review: feedback and small fixes (2026-12-14)
 
-From a review of the UI on the emulator (the owner chose items 1–12 but 8, the mini player's waveform under its text):
+From a review of the UI on the emulator (the owner chose items 1–12 but 8, the mini player's waveform under its text;
+shown it beside a strip along the bottom and a fainter waveform, the owner kept it as it is):
 - Play next and Add to queue, from a swipe or a menu, say so in a snackbar ("Added to queue", "3 songs playing
   next"); a newer one replaces the one shown. "Remove from this playlist" offers Undo.
 - A song row's swipe shows when it will act: grey until a quarter of the width, then the accent, with one tick when
