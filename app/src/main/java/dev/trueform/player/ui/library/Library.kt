@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,9 +107,10 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
     val tabsSetting by g.settings.flow(S.libraryTabs).collectAsState(g.settings[S.libraryTabs])
     val tabs = tabsSetting.split(',').map { it.trim() }.filter { it in TAB_LABELS }.ifEmpty { TAB_LABELS.keys.toList() }
     val tab = tabs.getOrElse(nav.tab.coerceIn(0, tabs.lastIndex)) { "folders" }
-    val roots by remember { g.library.rootsFlow() }.collectAsState(emptyList())
+    // null until read: a list drawn before then shows other rows, and the scroll position it restores is lost
+    val roots by remember { g.library.rootsFlow() }.collectAsState(null)
     // One top folder: open inside it.
-    val effectiveFolder = folderId ?: roots.singleOrNull()?.id
+    val effectiveFolder = folderId ?: roots?.singleOrNull()?.id
     val ancestry by produceState(emptyList<Folder>(), effectiveFolder) {
         value = if (effectiveFolder == null) emptyList() else withContext(Dispatchers.IO) { g.library.ancestry(effectiveFolder) }
     }
@@ -116,6 +118,7 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
     val scan by g.scanner.progress.collectAsState()
     val scope = rememberCoroutineScope()
     val swipe = remember { Animatable(0f) }
+    val tabStates = rememberSaveableStateHolder()   // each tab keeps its scroll position while another one is shown
 
     // The page follows a swipe up a folder (swipeUp) in two layers, so the box that measures the swipe stays put: inside
     // the moving page the finger would be measured in a frame that moves with it, and the page would follow at half
@@ -137,7 +140,7 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
                 IconBtn(TfIcons.Settings, "Settings") { actions.open(Dest.Settings()) }
             }
             if (tab == "folders" && ancestry.size > 1) {
-                Breadcrumbs(ancestry.map { it.name }) { i -> nav.replaceFolderPath(ancestry.take(i + 1).drop(if (folderId == null || roots.size == 1) 1 else 0).map { it.id }) }
+                Breadcrumbs(ancestry.map { it.name }) { i -> nav.replaceFolderPath(ancestry.take(i + 1).drop(if (folderId == null || roots?.size == 1) 1 else 0).map { it.id }) }
             }
             Tabs(tabs.map { TAB_LABELS.getValue(it) }, tabs.indexOf(tab)) { actions.tab(it) }
             dev.trueform.player.ui.sync.SyncLine()
@@ -145,12 +148,14 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
         }
         Box(Modifier.weight(1f).then(if (folderId != null && tab == "folders") Modifier.swipeUp(swipe, scope) { actions.back() } else Modifier)) {
             Box(Modifier.fillMaxSize().then(follow)) {
-                when (tab) {
-                    "folders" -> FolderContent(effectiveFolder, roots, ui, actions)
-                    "albums" -> AlbumsTab(actions)
-                    "artists" -> ArtistsTab(actions)
-                    "songs" -> SongsTab(ui, actions)
-                    "playlists" -> PlaylistsTab(actions)
+                tabStates.SaveableStateProvider(tab) {
+                    when (tab) {
+                        "folders" -> roots?.let { FolderContent(effectiveFolder, it, ui, actions) }
+                        "albums" -> AlbumsTab(actions)
+                        "artists" -> ArtistsTab(actions)
+                        "songs" -> SongsTab(ui, actions)
+                        "playlists" -> PlaylistsTab(actions)
+                    }
                 }
             }
         }
@@ -412,6 +417,7 @@ private fun PlaylistsTab(actions: UiActions) {
     val g = LocalGraph.current
     val c = Tf.colors
     val playlists by remember { g.library.playlistsFlow() }.collectAsState(null)
+    val list = playlists ?: return   // the list waits for them: drawn shorter, it would lose the position it restores
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ContentPadding) {
         item { SectionTitle("SMART LISTS") }
         items(SmartList.entries) { s ->
@@ -421,7 +427,7 @@ private fun PlaylistsTab(actions: UiActions) {
                 } }) { actions.open(Dest.Smart(s)) }
         }
         item { SectionTitle("PLAYLISTS") }
-        items(playlists.orEmpty(), key = { it.id }) { p ->
+        items(list, key = { it.id }) { p ->
             ListRow(p.name, "${p.trackCount} songs",
                 art = { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
                     Icon(TfIcons.PlaylistPlay, null, tint = c.textSecondary)

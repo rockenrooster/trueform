@@ -708,3 +708,17 @@ they edited on the PC with the file dates kept never reached the phone.
 - Sync log and Cast log: a Copy button beside the title (a long log fills the half-open sheet, so a button under it
   would be out of sight); "Copied" confirms it. Every message sheet's text can be selected with a long press. Checked
   on the emulator: the copied log pasted into a text field.
+
+## Follow-up — lists keep their place on the way back (2026-12-14)
+
+- The owner: going up a folder with a swipe lost the list's place, and every view should keep it. On the emulator the
+  top level of a library with one music folder came back at the top in 4 of 5 tries (system Back too); deeper folders
+  kept their place. The cause: the top level read the music folders with an empty list to start, so its first frames
+  showed other rows (the list of music folders, or "No music found"), and the position the list restored was cut to
+  fit them. The Folders tab now waits for the music folders before it draws a list.
+- Each library tab keeps its own place while another tab is shown (before, a tab came back at the top). Playlists
+  waits for its rows before drawing, like the other tabs.
+- Checked on the emulator (a temporary AVD made like `Trueform_API35`, which is no longer on this PC; port 5650; 40
+  folders, one holding 40): the top level 6 of 6 after a swipe or Back, a subfolder after a swipe, Folders and Songs
+  after tab switches, a breadcrumb jump to the top, search results after Back. Not checked: a phone; Playlists with
+  enough playlists to scroll.
