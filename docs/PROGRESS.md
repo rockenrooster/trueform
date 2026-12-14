@@ -751,3 +751,14 @@ From a review of the UI on the emulator (the owner chose items 1–12 but 8, the
 - Library tabs tell TalkBack which one is selected. Now Playing has one More (in its row of actions); the top bar
   keeps the cast button's place, so the title stays centred.
 - Checked on the emulator (a temporary AVD made like `Trueform_API35`, port 5650): each of the above.
+- Long lists (three screens and more: Folders, Albums, Artists, Songs, Playlists, playlist and smart-list pages) have
+  a fast scroller: a thumb at the end edge while the list moves and a moment after; held, it widens in the accent,
+  follows the finger through the whole list and shows the first letter where it is (Folders: of the subfolders;
+  pages in their own order: none). It is the list container's gesture, so it starts only on the shown thumb, and a
+  drag on a folder page scrolls instead of going up. `ui/components/FastScroll.kt`.
+- Tapping the tab shown again at the top level brings its list back to the top (in a folder it still goes to the top
+  folder).
+- Two albums with the same name and artist (an album with a folder per disc and no album artist tags) show their
+  folder after the artist ("Mixed Bag · Lossless", "Mixed Bag · Lossy").
+- Checked on the emulator: the thumb's three looks (held with the letter, released, gone), a drag on Songs and on a
+  folder of 40 subfolders, re-tapping Songs, the two "Formats" albums of the demo library.

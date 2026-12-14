@@ -25,9 +25,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,6 +75,7 @@ import dev.trueform.player.ui.components.ArtKey
 import dev.trueform.player.ui.components.Breadcrumbs
 import dev.trueform.player.ui.components.ContentPadding
 import dev.trueform.player.ui.components.EmptyState
+import dev.trueform.player.ui.components.FastScrollBox
 import dev.trueform.player.ui.components.FormatPill
 import dev.trueform.player.ui.components.IconBtn
 import dev.trueform.player.ui.components.ListRow
@@ -84,6 +88,7 @@ import dev.trueform.player.ui.components.Tabs
 import dev.trueform.player.ui.components.TfIcons
 import dev.trueform.player.ui.components.formatDuration
 import dev.trueform.player.ui.components.formatTotal
+import dev.trueform.player.ui.components.initial
 import dev.trueform.player.ui.components.plural
 import dev.trueform.player.ui.player.PlayerUi
 import dev.trueform.player.ui.sheets.CastButton
@@ -94,6 +99,8 @@ import dev.trueform.player.ui.theme.Tf
 import dev.trueform.player.ui.theme.tfClickable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -121,6 +128,7 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
     val scope = rememberCoroutineScope()
     val swipe = remember { Animatable(0f) }
     val tabStates = rememberSaveableStateHolder()   // each tab keeps its scroll position while another one is shown
+    val toTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }   // the tab shown, tapped again
 
     // The page follows a swipe up a folder (swipeUp) in two layers, so the box that measures the swipe stays put: inside
     // the moving page the finger would be measured in a frame that moves with it, and the page would follow at half
@@ -144,7 +152,10 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
             if (tab == "folders" && ancestry.size > 1) {
                 Breadcrumbs(ancestry.map { it.name }) { i -> nav.replaceFolderPath(ancestry.take(i + 1).drop(if (folderId == null || roots?.size == 1) 1 else 0).map { it.id }) }
             }
-            Tabs(tabs.map { TAB_LABELS.getValue(it) }, tabs.indexOf(tab)) { actions.tab(tabs[it]) }
+            Tabs(tabs.map { TAB_LABELS.getValue(it) }, tabs.indexOf(tab)) { i ->
+                // the tab shown, tapped again at the top: its list goes back to the top (in a folder: to the top folder)
+                if (tabs[i] == tab && folderId == null) toTop.tryEmit(Unit) else actions.tab(tabs[i])
+            }
             dev.trueform.player.ui.sync.SyncLine()
             if (scan.phase != Scanner.Phase.IDLE) ScanLine(scan)
         }
@@ -152,11 +163,11 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
             Box(Modifier.fillMaxSize().then(follow)) {
                 tabStates.SaveableStateProvider(tab) {
                     when (tab) {
-                        "folders" -> roots?.let { FolderContent(effectiveFolder, it, ui, actions) }
-                        "albums" -> AlbumsTab(actions)
-                        "artists" -> ArtistsTab(actions)
-                        "songs" -> SongsTab(ui, actions)
-                        "playlists" -> PlaylistsTab(actions)
+                        "folders" -> roots?.let { FolderContent(effectiveFolder, it, ui, actions, toTop) }
+                        "albums" -> AlbumsTab(actions, toTop)
+                        "artists" -> ArtistsTab(actions, toTop)
+                        "songs" -> SongsTab(ui, actions, toTop)
+                        "playlists" -> PlaylistsTab(actions, toTop)
                     }
                 }
             }
@@ -212,7 +223,7 @@ private fun ScanLine(p: Scanner.Progress) {
 
 @UnstableApi
 @Composable
-private fun FolderContent(folderId: Long?, roots: List<Folder>, ui: PlayerUi, actions: UiActions) {
+private fun FolderContent(folderId: Long?, roots: List<Folder>, ui: PlayerUi, actions: UiActions, toTop: Flow<Unit>) {
     val g = LocalGraph.current
     val c = Tf.colors
     val scope = rememberCoroutineScope()
@@ -225,7 +236,9 @@ private fun FolderContent(folderId: Long?, roots: List<Folder>, ui: PlayerUi, ac
             "Choose folders" to { actions.open(Dest.Folders) })
         return
     }
-    val listState = rememberLazyListState()
+    val listState = rememberTabList(toTop)
+    val head = if (ch.folder != null) 1 else 0
+    FastScrollBox(listState, Modifier.fillMaxSize(), label = { i -> ch.folders.getOrNull(i - head)?.let { initial(it.name) } }) {
     LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = ContentPadding) {
         val f = ch.folder
         if (f != null) item("head") {
@@ -255,7 +268,17 @@ private fun FolderContent(folderId: Long?, roots: List<Folder>, ui: PlayerUi, ac
             }
         }
     }
+    }
 }
+
+/** A library tab's list state: tapping the tab shown again brings the list back to the top. */
+@Composable
+private fun rememberTabList(toTop: Flow<Unit>): LazyListState =
+    rememberLazyListState().also { s -> LaunchedEffect(s) { toTop.collect { s.animateScrollToItem(0) } } }
+
+@Composable
+private fun rememberTabGrid(toTop: Flow<Unit>): LazyGridState =
+    rememberLazyGridState().also { s -> LaunchedEffect(s) { toTop.collect { s.animateScrollToItem(0) } } }
 
 @UnstableApi
 @Composable
@@ -357,31 +380,39 @@ private fun playFromFolder(g: AppGraph, scope: kotlinx.coroutines.CoroutineScope
 // --- other tabs ------------------------------------------------------------------------------------------------------
 
 @Composable
-private fun AlbumsTab(actions: UiActions) {
+private fun AlbumsTab(actions: UiActions, toTop: Flow<Unit>) {
     val g = LocalGraph.current
     val c = Tf.colors
     val albums by remember { g.library.albumsFlow() }.collectAsState(null)
     val list = albums ?: return
     if (list.isEmpty()) { EmptyState(TfIcons.Album, "No albums", "Albums appear when your files carry album tags."); return }
-    LazyVerticalGrid(GridCells.Adaptive(156.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 96.dp),
+    val grid = rememberTabGrid(toTop)
+    // One name by one artist twice (an album in a folder per disc, without album artist tags): the folder tells them apart.
+    val clash = remember(list) { list.groupBy { it.title.lowercase() to it.artist.lowercase() }.values.filter { it.size > 1 }.flatten().mapTo(HashSet()) { it.key } }
+    FastScrollBox(grid, Modifier.fillMaxSize(), label = { i -> list.getOrNull(i)?.let { initial(it.title) } }) {
+    LazyVerticalGrid(GridCells.Adaptive(156.dp), Modifier.fillMaxSize(), grid, contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 96.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         items(list, key = { it.key }) { a ->
             Column(Modifier.clip(RoundedCornerShape(14.dp)).tfClickable(label = a.title) { actions.open(Dest.Album(a.key)) }.padding(4.dp)) {
                 ArtImage(ArtKey.Track(a.coverTrackId), a.title, Modifier.fillMaxWidth().aspectRatio(1f), radius = 14.dp)
                 T(a.title, Tf.type.label.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 8.dp))
-                T(a.artist.ifBlank { plural(a.trackCount, "song") }, Tf.type.caption, c.textSecondary)
+                val who = a.artist.ifBlank { plural(a.trackCount, "song") }
+                T(if (a.key in clash && a.folder.isNotEmpty()) "$who · ${a.folder}" else who, Tf.type.caption, c.textSecondary)
             }
         }
+    }
     }
 }
 
 @Composable
-private fun ArtistsTab(actions: UiActions) {
+private fun ArtistsTab(actions: UiActions, toTop: Flow<Unit>) {
     val g = LocalGraph.current
     val artists by remember { g.library.artistsFlow() }.collectAsState(null)
     val list = artists ?: return
     if (list.isEmpty()) { EmptyState(TfIcons.Artist, "No artists", "Artists appear when your files carry artist tags."); return }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = ContentPadding) {
+    val state = rememberTabList(toTop)
+    FastScrollBox(state, Modifier.fillMaxSize(), label = { i -> list.getOrNull(i)?.let { initial(it.name) } }) {
+    LazyColumn(Modifier.fillMaxSize(), state, contentPadding = ContentPadding) {
         items(list, key = { it.name }) { a ->
             ListRow(a.name, "${plural(a.albumCount, "album")} · ${plural(a.trackCount, "song")}",
                 art = { ArtImage(ArtKey.Track(a.coverTrackId), a.name, Modifier.fillMaxSize(), radius = 22.dp) }) {
@@ -389,18 +420,21 @@ private fun ArtistsTab(actions: UiActions) {
             }
         }
     }
+    }
 }
 
 @UnstableApi
 @Composable
-private fun SongsTab(ui: PlayerUi, actions: UiActions) {
+private fun SongsTab(ui: PlayerUi, actions: UiActions, toTop: Flow<Unit>) {
     val g = LocalGraph.current
     val scope = rememberCoroutineScope()
     val songs by remember { g.library.allTracksFlow() }.collectAsState(null)
     val q by g.queue.state.collectAsState()
     val list = songs ?: return
     if (list.isEmpty()) { EmptyState(TfIcons.Note, "No songs yet", "Songs appear here as the scan finds them."); return }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = ContentPadding) {
+    val state = rememberTabList(toTop)
+    FastScrollBox(state, Modifier.fillMaxSize(), label = { i -> list.getOrNull(i - 1)?.let { initial(it.displayTitle) } }) {
+    LazyColumn(Modifier.fillMaxSize(), state, contentPadding = ContentPadding) {
         item("head") {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -419,15 +453,19 @@ private fun SongsTab(ui: PlayerUi, actions: UiActions) {
             }
         }
     }
+    }
 }
 
 @Composable
-private fun PlaylistsTab(actions: UiActions) {
+private fun PlaylistsTab(actions: UiActions, toTop: Flow<Unit>) {
     val g = LocalGraph.current
     val c = Tf.colors
     val playlists by remember { g.library.playlistsFlow() }.collectAsState(null)
     val list = playlists ?: return   // the list waits for them: drawn shorter, it would lose the position it restores
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = ContentPadding) {
+    val state = rememberTabList(toTop)
+    val before = SmartList.entries.size + 2   // the two titles and the smart lists
+    FastScrollBox(state, Modifier.fillMaxSize(), label = { i -> list.getOrNull(i - before)?.let { initial(it.name) } }) {
+    LazyColumn(Modifier.fillMaxSize(), state, contentPadding = ContentPadding) {
         item { SectionTitle("SMART LISTS") }
         items(SmartList.entries) { s ->
             ListRow(s.title, when (s) { SmartList.RECENTLY_ADDED -> "Newest files first"; SmartList.MOST_PLAYED -> "By play count"; SmartList.RECENTLY_PLAYED -> "Last played first" },
@@ -447,6 +485,7 @@ private fun PlaylistsTab(actions: UiActions) {
             ListRow("New playlist", "", art = { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(c.accentDim), contentAlignment = Alignment.Center) {
                 Icon(TfIcons.Add, null, tint = c.accent) } }, titleColor = c.accent) { actions.sheet(SheetKind.NewPlaylist(emptyList())) }
         }
+    }
     }
 }
 
@@ -501,7 +540,9 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
             EmptyState(TfIcons.Note, "Nothing here yet", if (dest is Dest.Playlist) "Add songs with a long press on any song." else "Play some music first.")
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = ContentPadding) {
+        val state = rememberLazyListState()
+        FastScrollBox(state, Modifier.fillMaxSize()) {   // a long playlist or smart list; an album's order has no letters
+        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = ContentPadding) {
             item("header") {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     ArtImage(ArtKey.Track(list.first().id), title, Modifier.size(112.dp), radius = 14.dp)
@@ -529,6 +570,7 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
                     }
                 }
             }
+        }
         }
     }
 }

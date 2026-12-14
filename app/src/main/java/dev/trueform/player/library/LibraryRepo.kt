@@ -118,8 +118,10 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
 
     fun albums(): List<Album> = db.query(
         """SELECT $albumKeySql AS k, album, MAX(CASE WHEN album_artist != '' THEN album_artist ELSE artist END),
-           MAX(year), COUNT(*), SUM(duration_ms), MIN(id) FROM tracks WHERE album != '' GROUP BY k""") {
-        Album(it.getString(0), it.getString(1), it.getString(2) ?: "", it.getInt(3), it.getInt(4), it.getLong(5), it.getLong(6))
+           MAX(year), COUNT(*), SUM(duration_ms), MIN(tracks.id), MIN(folders.name)
+           FROM tracks LEFT JOIN folders ON folders.id = tracks.folder_id WHERE album != '' GROUP BY k""") {
+        Album(it.getString(0), it.getString(1), it.getString(2) ?: "", it.getInt(3), it.getInt(4), it.getLong(5), it.getLong(6),
+            it.getString(7) ?: "")
     }.sortedWith { a, b -> NaturalOrder.compare(a.title, b.title) }
 
     fun albumsFlow(): Flow<List<Album>> = watch(Db.Group.TRACKS) { albums() }
