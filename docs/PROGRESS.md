@@ -733,5 +733,6 @@ they edited on the PC with the file dates kept never reached the phone.
 - Checked on the emulator (the temporary AVD, port 5650): Albums, then search, then a folder shows the folder; a swipe
   goes back to search, Back to Albums; the top breadcrumb lands on Folders; with Albums first in the tab order, "Go to
   folder" from a song's menu lands in Folders.
-- Found, not fixed: with one music folder, "Go to folder" makes the top folder a level of its own, so going up shows
-  the top level twice (first with an Up button). The breadcrumbs leave it out; "Go to folder" doesn't.
+- With one music folder, "Go to folder" made the top folder a level of its own, so going up showed the top level twice
+  (first with an Up button). It leaves it out now, as the breadcrumbs do. Checked on the emulator: from a song in a
+  top folder, one swipe reaches the top; from a song two levels down, two.

@@ -221,7 +221,10 @@ private fun Main(g: AppGraph) {
             override fun tab(name: String) { nav.tab = name; nav.popToRoot() }
             override fun goToFolderOf(t: Track) {
                 scope.launch {
-                    val ids = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { g.library.ancestry(t.folderId).map { it.id } }
+                    val ids = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        // one music folder is the top level itself, not a page of its own (as in the breadcrumbs)
+                        g.library.ancestry(t.folderId).map { it.id }.drop(if (g.library.roots().size == 1) 1 else 0)
+                    }
                     nav.replaceFolderPath(ids)
                     closePlayer()
                 }
