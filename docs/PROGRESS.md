@@ -762,3 +762,11 @@ From a review of the UI on the emulator (the owner chose items 1–12 but 8, the
   folder after the artist ("Mixed Bag · Lossless", "Mixed Bag · Lossy").
 - Checked on the emulator: the thumb's three looks (held with the letter, released, gone), a drag on Songs and on a
   folder of 40 subfolders, re-tapping Songs, the two "Formats" albums of the demo library.
+- Predictive back, as 04-ui-ux.md planned it (it was not built: a plain back handler, and the manifest did not opt
+  in): Android's back gesture now brings the page below into view as the finger moves; let go past the point and it
+  goes back, return to the edge and it stays. Pages change through a `SeekableTransitionState`; during the gesture the
+  page on top slides off whole over the page below (two half-faded pages mixed their text while it was held), other
+  page changes keep their shared-axis fade. A sheet still closes and the player still collapses on the gesture, with
+  no preview. `enableOnBackInvokedCallback` is on.
+- Checked on the emulator: the gesture held half-way, then cancelled and committed; the Back key; the gesture over a
+  menu and over the open player; a swipe up a folder in the list; opening pages after a gesture.

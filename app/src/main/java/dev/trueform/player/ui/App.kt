@@ -1,9 +1,12 @@
 package dev.trueform.player.ui
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -79,6 +82,7 @@ import dev.trueform.player.ui.sheets.SheetKind
 import dev.trueform.player.ui.theme.LocalHaptics
 import dev.trueform.player.ui.theme.Tf
 import dev.trueform.player.ui.theme.TrueformTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -107,10 +111,12 @@ class Nav {
     /** The library tab at the top, by name ("albums"); none or a hidden one: the first tab. Folder pages show folders. */
     var tab by mutableStateOf("")
     var forward by mutableStateOf(true)
+    /** Android's back gesture is moving between pages: the page lifts off over the one below instead of fading. */
+    var gesture by mutableStateOf(false)
     /** Entries opened from the expanded player: popping them opens the player again. */
     val fromPlayer = HashSet<Dest>()
     val top get() = stack.last()
-    fun push(d: Dest) { forward = true; stack.add(d) }
+    fun push(d: Dest) { forward = true; gesture = false; stack.add(d) }   // also opened while a gesture's page settles
     fun pop(): Boolean {
         if (stack.size <= 1) return false
         forward = false
@@ -209,7 +215,20 @@ private fun Main(g: AppGraph) {
     // the whole app on every frame of opening, closing or dragging the player.
     val playerOpen by remember { derivedStateOf { expand.value > 0.5f } }
     val playerShown by remember { derivedStateOf { expand.value > 0.001f } }
-    BackHandler(enabled = sheet != null || playerOpen || nav.stack.size > 1) { back() }
+    // Pages change through a seekable transition: opening or closing one animates to it, and Android's back gesture
+    // (predictive back, 04-ui-ux.md) brings the page below into view as the finger moves, then settles or goes back.
+    val pages = remember { SeekableTransitionState<Dest>(nav.top) }
+    LaunchedEffect(nav.top) { pages.animateTo(nav.top); nav.gesture = false }
+    PredictiveBackHandler(enabled = sheet != null || playerOpen || nav.stack.size > 1) { events ->
+        // only a page has a preview: a sheet closes and the player collapses when the gesture ends
+        val below = if (sheet == null && !playerOpen && nav.stack.size > 1) nav.stack[nav.stack.lastIndex - 1] else null
+        try {
+            events.collect { e -> if (below != null) { nav.forward = false; nav.gesture = true; pages.seekTo(e.progress, below) } }
+            back()
+        } catch (e: CancellationException) {
+            if (below != null) scope.launch { pages.animateTo(nav.top); nav.gesture = false }
+        }
+    }
 
     val actions = remember {
         object : UiActions {
@@ -268,15 +287,22 @@ private fun Main(g: AppGraph) {
             .then(if (playerOpen && !wide) Modifier.clearAndSetSemantics {} else Modifier)) {
             Box(Modifier.weight(1f)) {
                 CompositionLocalProvider(dev.trueform.player.ui.components.LocalCovered provides (playerOpen && !wide)) {
-                AnimatedContent(
-                    nav.top,
+                rememberTransition(pages, label = "nav").AnimatedContent(
                     transitionSpec = {
-                        val dir = if (nav.forward) 1 else -1
-                        (slideInHorizontally(tween(220)) { it / 6 * dir } + fadeIn(tween(220))) togetherWith
-                            (slideOutHorizontally(tween(220)) { -it / 6 * dir } + fadeOut(tween(160)))
+                        if (nav.gesture) {
+                            // following the finger: the page slides off whole, above the page below, which comes in a
+                            // little from the left; two half-faded pages would mix their text for as long as it is held
+                            (slideInHorizontally(tween(220, easing = LinearEasing)) { -it / 6 } togetherWith
+                                slideOutHorizontally(tween(220, easing = LinearEasing)) { it }).apply { targetContentZIndex = -1f }
+                        } else {
+                            val dir = if (nav.forward) 1 else -1
+                            (slideInHorizontally(tween(220)) { it / 6 * dir } + fadeIn(tween(220))) togetherWith
+                                (slideOutHorizontally(tween(220)) { -it / 6 * dir } + fadeOut(tween(160)))
+                        }
                     },
-                    label = "nav",
                 ) { dest ->
+                    // opaque only while the gesture moves pages (the one on top hides the one below); a layer more otherwise
+                    Box(Modifier.fillMaxSize().then(if (nav.gesture) Modifier.background(Tf.colors.bg) else Modifier)) {
                     holder.SaveableStateProvider(dest.toString()) {
                         when (dest) {
                             Dest.Library -> LibraryScreen(nav, null, ui, actions)
@@ -290,6 +316,7 @@ private fun Main(g: AppGraph) {
                             Dest.SyncFolders -> dev.trueform.player.ui.sync.SyncFoldersScreen(actions)
                             Dest.SyncReview -> dev.trueform.player.ui.sync.SyncReviewScreen(actions)
                         }
+                    }
                     }
                 }
                 }
