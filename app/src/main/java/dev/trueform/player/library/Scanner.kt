@@ -65,7 +65,7 @@ class Scanner(
     enum class Phase { IDLE, WALKING, READING_TAGS }
     data class Progress(val phase: Phase = Phase.IDLE, val found: Int = 0, val probed: Int = 0, val toProbe: Int = 0,
                         val full: Boolean = false) {
-        fun text() = if (phase == Phase.WALKING) "Looking for music · $found files" else "Reading tags $probed / $toProbe"
+        fun text() = if (phase == Phase.WALKING) "Looking for music · $found ${if (found == 1) "file" else "files"}" else "Reading tags $probed / $toProbe"
     }
 
     /** What one scan found, for Settings and the snackbar. [problem]: the scan could not run, in plain words. */

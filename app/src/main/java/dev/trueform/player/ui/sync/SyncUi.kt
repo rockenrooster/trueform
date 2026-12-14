@@ -84,6 +84,7 @@ import dev.trueform.player.ui.components.PillButton
 import dev.trueform.player.ui.components.T
 import dev.trueform.player.ui.components.TextBtn
 import dev.trueform.player.ui.components.TfIcons
+import dev.trueform.player.ui.components.plural
 import dev.trueform.player.ui.sheets.SheetKind
 import dev.trueform.player.ui.theme.Tf
 import dev.trueform.player.ui.theme.tfClickable
@@ -280,7 +281,7 @@ fun SyncScreen(actions: UiActions) {
                     p?.current?.replace("/", " › ") ?: "With $server",
                     progress = p?.let { if (it.bytesTotal > 0) it.bytesDone.toFloat() / it.bytesTotal else it.done.toFloat() / it.total.coerceAtLeast(1) },
                     extra = p?.takeIf { it.bytesTotal > 0 }?.let { "${human(it.bytesDone)} of ${human(it.bytesTotal)}. It keeps going if you leave the app." })
-                ask != null -> Hero(Tone.BUSY, TfIcons.Warning, "Your PC removed ${ask.first} files",
+                ask != null -> Hero(Tone.BUSY, TfIcons.Warning, "Your PC removed ${plural(ask.first, "file")}",
                     "Including ${ask.second.joinToString(", ").replace("/", " › ")}. Remove them from this phone too?") {
                     PillButton("Remove from phone", null, primary = true) { g.sync.approveRemovals() }
                     PillButton("Not now", null, primary = false) { actions.back() }

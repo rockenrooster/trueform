@@ -47,6 +47,7 @@ import dev.trueform.player.ui.components.LocalGraph
 import dev.trueform.player.ui.components.SectionTitle
 import dev.trueform.player.ui.components.T
 import dev.trueform.player.ui.components.TfIcons
+import dev.trueform.player.ui.components.plural
 import dev.trueform.player.ui.library.TrackRow
 import dev.trueform.player.ui.player.PlayerUi
 import dev.trueform.player.ui.sheets.SheetKind
@@ -62,7 +63,8 @@ fun SearchScreen(ui: PlayerUi, actions: UiActions) {
     val c = Tf.colors
     var text by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // the keyboard on a fresh search only: back from a result, the results stay in view
+    LaunchedEffect(Unit) { if (text.isEmpty()) focus.requestFocus() }
     val recent = remember { mutableStateOf((g.settings.privateString("recent_searches") ?: "").split('\n').filter { it.isNotBlank() }) }
     fun saveRecent(q: String) {
         val l = (listOf(q) + recent.value.filter { it != q }).take(8)
@@ -117,7 +119,7 @@ fun SearchScreen(ui: PlayerUi, actions: UiActions) {
             if (r.artists.isNotEmpty()) {
                 item { SectionTitle("ARTISTS") }
                 items(r.artists, key = { "r${it.name}" }) { a ->
-                    ListRow(a.name, "${a.trackCount} songs", art = { ArtImage(ArtKey.Track(a.coverTrackId), a.name, Modifier.fillMaxSize(), radius = 22.dp) }) {
+                    ListRow(a.name, plural(a.trackCount, "song"), art = { ArtImage(ArtKey.Track(a.coverTrackId), a.name, Modifier.fillMaxSize(), radius = 22.dp) }) {
                         saveRecent(text.trim()); actions.open(Dest.Artist(a.name))
                     }
                 }
@@ -125,7 +127,7 @@ fun SearchScreen(ui: PlayerUi, actions: UiActions) {
             if (r.folders.isNotEmpty()) {
                 item { SectionTitle("FOLDERS") }
                 items(r.folders, key = { "f${it.id}" }) { f ->
-                    ListRow(f.name, "${f.tracksTotal} songs", art = { ArtImage(ArtKey.Folder(f.id), f.name, Modifier.fillMaxSize(), fallbackIcon = TfIcons.Folder) }) {
+                    ListRow(f.name, plural(f.tracksTotal, "song"), art = { ArtImage(ArtKey.Folder(f.id), f.name, Modifier.fillMaxSize(), fallbackIcon = TfIcons.Folder) }) {
                         saveRecent(text.trim()); actions.open(Dest.Folder(f.id))
                     }
                 }

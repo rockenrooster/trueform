@@ -382,8 +382,8 @@ fun NowPlaying(
                     T("PLAYING FROM", Tf.type.caption.copy(fontSize = 10.sp, letterSpacing = 1.1.sp, fontWeight = FontWeight.SemiBold), c.textSecondary)
                     T(sourceLabel(q.source, t), Tf.type.label.copy(fontWeight = FontWeight.SemiBold))
                 }
-                castButton()
-                IconBtn(TfIcons.More, "More", onClick = onMore)
+                // More is in the row of actions below; the cast slot keeps its width, so the title stays centred
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { castButton() }
             }
             val swipe = rememberTrackSwipe(t?.id)
             val dir = remember(t?.id) { ui.direction() }

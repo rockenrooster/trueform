@@ -89,6 +89,7 @@ import dev.trueform.player.ui.player.PlayerUi
 import dev.trueform.player.ui.sheets.CastButton
 import dev.trueform.player.ui.sheets.SheetKind
 import dev.trueform.player.ui.sheets.UpdatePill
+import dev.trueform.player.ui.theme.LocalHaptics
 import dev.trueform.player.ui.theme.Tf
 import dev.trueform.player.ui.theme.tfClickable
 import kotlinx.coroutines.CoroutineScope
@@ -280,7 +281,10 @@ fun TrackRow(t: Track, current: Boolean, ui: PlayerUi, showNumber: Boolean = fal
     )
 }
 
-/** Swipe right: play next (none when [onPlayNext] is null, as in the folder browser); left: add to queue (04-ui-ux.md). */
+/**
+ * Swipe right: play next (none when [onPlayNext] is null, as in the folder browser); left: add to queue (04-ui-ux.md).
+ * Past a quarter of the width the action is armed: it lights up in the accent and ticks once, and it happens on release.
+ */
 @Composable
 fun SwipeRow(onPlayNext: (() -> Unit)?, onQueue: () -> Unit, content: @Composable () -> Unit) {
     if (!dev.trueform.player.ui.components.LocalSwipeToQueue.current) { content(); return }
@@ -288,15 +292,22 @@ fun SwipeRow(onPlayNext: (() -> Unit)?, onQueue: () -> Unit, content: @Composabl
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val hapticsOn = LocalHaptics.current
     var widthPx by remember { mutableStateOf(1f) }
+    val armed = abs(offset.value) > widthPx * 0.25f
+    LaunchedEffect(armed) {
+        if (armed && hapticsOn) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
+    }
     Box(Modifier.fillMaxWidth().onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }) {
         if (offset.value != 0f) {
-            Row(Modifier.matchParentSize().background(if (offset.value > 0) c.accentDim else c.surface3).padding(horizontal = 20.dp),
+            val next = offset.value > 0
+            val fg = if (armed) c.accent else c.textSecondary
+            Row(Modifier.matchParentSize().background(if (armed) c.accentDim else c.surface2).padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (offset.value > 0) Arrangement.Start else Arrangement.End) {
-                Icon(if (offset.value > 0) TfIcons.PlayNext else TfIcons.PlaylistAdd, null, tint = if (offset.value > 0) c.accent else c.text)
+                horizontalArrangement = if (next) Arrangement.Start else Arrangement.End) {
+                Icon(if (next) TfIcons.PlayNext else TfIcons.PlaylistAdd, null, tint = fg)
                 Spacer(Modifier.size(8.dp))
-                T(if (offset.value > 0) "Play next" else "Add to queue", Tf.type.label, if (offset.value > 0) c.accent else c.text)
+                T(if (next) "Play next" else "Add to queue", Tf.type.label, fg)
             }
         }
         // the row's own background only while it is moved off its place (it covers the action beneath); at rest it
@@ -309,10 +320,7 @@ fun SwipeRow(onPlayNext: (() -> Unit)?, onQueue: () -> Unit, content: @Composabl
                 Orientation.Horizontal,
                 onDragStopped = {
                     val v = offset.value
-                    if (abs(v) > widthPx * 0.25f) {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        if (v > 0) onPlayNext?.invoke() else onQueue()
-                    }
+                    if (abs(v) > widthPx * 0.25f) { if (v > 0) onPlayNext?.invoke() else onQueue() }   // the snackbar says it
                     offset.animateTo(0f, tween(180))
                 })) { content() }
     }
@@ -361,7 +369,7 @@ private fun AlbumsTab(actions: UiActions) {
             Column(Modifier.clip(RoundedCornerShape(14.dp)).tfClickable(label = a.title) { actions.open(Dest.Album(a.key)) }.padding(4.dp)) {
                 ArtImage(ArtKey.Track(a.coverTrackId), a.title, Modifier.fillMaxWidth().aspectRatio(1f), radius = 14.dp)
                 T(a.title, Tf.type.label.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 8.dp))
-                T(a.artist.ifBlank { "${a.trackCount} songs" }, Tf.type.caption, c.textSecondary)
+                T(a.artist.ifBlank { plural(a.trackCount, "song") }, Tf.type.caption, c.textSecondary)
             }
         }
     }
@@ -375,7 +383,7 @@ private fun ArtistsTab(actions: UiActions) {
     if (list.isEmpty()) { EmptyState(TfIcons.Artist, "No artists", "Artists appear when your files carry artist tags."); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ContentPadding) {
         items(list, key = { it.name }) { a ->
-            ListRow(a.name, "${a.albumCount} albums · ${a.trackCount} songs",
+            ListRow(a.name, "${plural(a.albumCount, "album")} · ${plural(a.trackCount, "song")}",
                 art = { ArtImage(ArtKey.Track(a.coverTrackId), a.name, Modifier.fillMaxSize(), radius = 22.dp) }) {
                 actions.open(Dest.Artist(a.name))
             }
@@ -400,7 +408,7 @@ private fun SongsTab(ui: PlayerUi, actions: UiActions) {
                     g.controller(); g.queue.play(list.map { it.id }, list.indices.random(), QueueSource.Songs, shuffle = true)
                 }
                 Spacer(Modifier.weight(1f))
-                T("${list.size} songs", Tf.type.caption, Tf.colors.textSecondary)
+                T(plural(list.size, "song"), Tf.type.caption, Tf.colors.textSecondary)
             }
         }
         items(list, key = { it.id }, contentType = { "track" }) { t ->
@@ -429,7 +437,7 @@ private fun PlaylistsTab(actions: UiActions) {
         }
         item { SectionTitle("PLAYLISTS") }
         items(list, key = { it.id }) { p ->
-            ListRow(p.name, "${p.trackCount} songs",
+            ListRow(p.name, plural(p.trackCount, "song"),
                 art = { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
                     Icon(TfIcons.PlaylistPlay, null, tint = c.textSecondary)
                 } },
@@ -504,7 +512,7 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
                             else -> ""
                         }
                         if (sub.isNotEmpty()) T(sub, Tf.type.body, c.textSecondary)
-                        T("${list.size} songs · ${formatTotal(list.sumOf { it.durationMs })}", Tf.type.caption, c.textSecondary)
+                        T("${plural(list.size, "song")} · ${formatTotal(list.sumOf { it.durationMs })}", Tf.type.caption, c.textSecondary)
                     }
                 }
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -57,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -358,6 +359,7 @@ fun Tabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         labels.forEachIndexed { i, l ->
             val on = i == selected
             Box(Modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp)).tfClickable(role = Role.Tab) { onSelect(i) }
+                .semantics { this.selected = on }   // TalkBack says which tab is shown
                 .padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
                 T(l, Tf.type.label.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), if (on) c.text else c.textSecondary)
                 if (on) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp)

@@ -736,3 +736,18 @@ they edited on the PC with the file dates kept never reached the phone.
 - With one music folder, "Go to folder" made the top folder a level of its own, so going up showed the top level twice
   (first with an Up button). It leaves it out now, as the breadcrumbs do. Checked on the emulator: from a song in a
   top folder, one swipe reaches the top; from a song two levels down, two.
+
+## Follow-up — UI review: feedback and small fixes (2026-12-14)
+
+From a review of the UI on the emulator (the owner chose items 1–12 but 8, the mini player's waveform under its text):
+- Play next and Add to queue, from a swipe or a menu, say so in a snackbar ("Added to queue", "3 songs playing
+  next"); a newer one replaces the one shown. "Remove from this playlist" offers Undo.
+- A song row's swipe shows when it will act: grey until a quarter of the width, then the accent, with one tick when
+  it arms. Its haptics follow the Haptic feedback setting (before, the swipe vibrated with the setting off).
+- Counts say "1 song", "1 album", "1 file" (Artists, Songs, Playlists, album and playlist pages, search, the playlist
+  menu, Android Auto, the scan line, sync's removals).
+- Search opens the keyboard on a fresh search only: back from a result, the results stay in view.
+- Menus (sheets) open at full height: half-open, a song's menu hid Track info and Delete under the gesture bar.
+- Library tabs tell TalkBack which one is selected. Now Playing has one More (in its row of actions); the top bar
+  keeps the cast button's place, so the title stays centred.
+- Checked on the emulator (a temporary AVD made like `Trueform_API35`, port 5650): each of the above.

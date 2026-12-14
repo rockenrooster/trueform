@@ -79,6 +79,7 @@ import dev.trueform.player.ui.sheets.SheetKind
 import dev.trueform.player.ui.theme.LocalHaptics
 import dev.trueform.player.ui.theme.Tf
 import dev.trueform.player.ui.theme.TrueformTheme
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -165,7 +166,8 @@ private fun Main(g: AppGraph) {
     var sheet by remember { mutableStateOf<SheetKind?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val holder = rememberSaveableStateHolder()
-    LaunchedEffect(Unit) { g.queue.messages.collect { snackbar.showSnackbar(it) } }
+    // the newest replaces the one shown: five quick swipes say "Added to queue" once, not for twenty seconds
+    LaunchedEffect(Unit) { g.queue.messages.collectLatest { snackbar.showSnackbar(it) } }
     LaunchedEffect(Unit) { g.scanner.finished.collect { snackbar.showSnackbar(it.message()) } }   // Rescan now / Full rescan
     // Music sync: Undo for deletes, and a pairing link the camera opened (docs/plan/12-sync.md 6.3)
     LaunchedEffect(Unit) {
@@ -215,6 +217,12 @@ private fun Main(g: AppGraph) {
             override fun openFromPlayer(d: Dest) = pushFromPlayer(d)
             override fun back() = back()
             override fun sheet(k: SheetKind) { sheet = k }
+            override fun undo(message: String, run: suspend () -> Unit) {
+                scope.launch {
+                    if (snackbar.showSnackbar(message, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Long) ==
+                        androidx.compose.material3.SnackbarResult.ActionPerformed) run()
+                }
+            }
             override fun closeSheet() { sheet = null }
             override fun expandPlayer() { openPlayer() }
             override fun collapsePlayer() { closePlayer() }
@@ -325,6 +333,8 @@ interface UiActions {
     fun openFromPlayer(d: Dest)
     fun back()
     fun sheet(k: SheetKind)
+    /** A snackbar saying what was done, with Undo running [run]. */
+    fun undo(message: String, run: suspend () -> Unit)
     fun closeSheet()
     fun expandPlayer()
     fun collapsePlayer()

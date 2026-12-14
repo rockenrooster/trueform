@@ -28,6 +28,7 @@ import dev.trueform.player.library.SmartList
 import dev.trueform.player.library.Track
 import dev.trueform.player.settings.NotificationButtons
 import dev.trueform.player.settings.S
+import dev.trueform.player.ui.components.plural
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -250,12 +251,12 @@ class LibraryTree(private val context: android.content.Context, private val libr
         }
         parent.startsWith("album:") -> library.albumTracks(dec(parent.removePrefix("album:"))).map { trackItem(it, parent) }
         parent == ARTISTS -> library.artists().map {
-            node("artist:" + enc(it.name), it.name, "${it.trackCount} songs",
+            node("artist:" + enc(it.name), it.name, plural(it.trackCount, "song"),
                 dev.trueform.player.library.Artwork.trackUri(context, it.coverTrackId, 256), MediaMetadata.MEDIA_TYPE_ARTIST)
         }
         parent.startsWith("artist:") -> library.artistTracks(dec(parent.removePrefix("artist:"))).map { trackItem(it, parent) }
         parent == PLAYLISTS -> SmartList.entries.map { node("smart:${it.name}", it.title, type = MediaMetadata.MEDIA_TYPE_PLAYLIST) } +
-            library.playlists().map { node("playlist:${it.id}", it.name, "${it.trackCount} songs", type = MediaMetadata.MEDIA_TYPE_PLAYLIST) }
+            library.playlists().map { node("playlist:${it.id}", it.name, plural(it.trackCount, "song"), type = MediaMetadata.MEDIA_TYPE_PLAYLIST) }
         parent.startsWith("smart:") -> runCatching { SmartList.valueOf(parent.removePrefix("smart:")) }.getOrNull()
             ?.let { l -> library.smart(l).map { trackItem(it, parent) } } ?: emptyList()
         parent.startsWith("playlist:") -> parent.removePrefix("playlist:").toLongOrNull()
@@ -265,7 +266,7 @@ class LibraryTree(private val context: android.content.Context, private val libr
     }
 
     private fun folderNode(f: dev.trueform.player.library.Folder) =
-        node("folder:${f.id}", f.name, if (f.subfolderCount > 0) "${f.subfolderCount} folders · ${f.tracksTotal} songs" else "${f.tracksTotal} songs",
+        node("folder:${f.id}", f.name, if (f.subfolderCount > 0) "${plural(f.subfolderCount, "folder")} · ${plural(f.tracksTotal, "song")}" else plural(f.tracksTotal, "song"),
             android.net.Uri.parse("content://${context.packageName}.art/folder/${f.id}?s=256"))
 
     /** A track id with context → (the context's track ids, the track's index, the queue source). */

@@ -428,7 +428,7 @@ class SyncEngine(
         if (holdPc) {
             val folders = removals.filter { it.fromPc }.map { SyncPlanner.parentOf(it.path).ifEmpty { lib.name } }.distinct()
             _state.update { it.copy(askRemove = byPc to folders.take(3)) }
-            log("${lib.name}: the PC removed $byPc files; waiting for an OK before removing them here")
+            log("${lib.name}: the PC removed $byPc ${if (byPc == 1) "file" else "files"}; waiting for an OK before removing them here")
         } else {
             removalsApproved = false
             _state.update { it.copy(askRemove = null) }
@@ -472,7 +472,7 @@ class SyncEngine(
         val locals = db.local(lib.id).values.filter { !it.phoneOnly }
         if (locals.size > settings[S.syncAskOver] && !removalsApproved) {
             _state.update { it.copy(askRemove = locals.size to listOf(lib.name)) }
-            log("${lib.name} is no longer on the PC; waiting for an OK before removing ${locals.size} files here")
+            log("${lib.name} is no longer on the PC; waiting for an OK before removing ${locals.size} ${if (locals.size == 1) "file" else "files"} here")
             return 0
         }
         removalsApproved = false

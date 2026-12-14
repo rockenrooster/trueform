@@ -110,7 +110,8 @@ sealed interface SheetKind {
 fun SheetHost(kind: SheetKind, ui: PlayerUi, actions: UiActions) {
     val c = Tf.colors
     val g = LocalGraph.current
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = kind is SheetKind.Queue)
+    // open at full height: half-open, a menu's last rows (Track info, Delete…) sat under the gesture bar
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = { actions.closeSheet() }, sheetState = state, containerColor = c.surface1,
         contentColor = c.text, scrimColor = c.bg.copy(alpha = 0.6f), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.navigationBarsPadding()) {
@@ -196,10 +197,10 @@ private fun TrackActionsSheet(k: SheetKind.TrackActions, actions: UiActions) {
     }
     ActionRow(TfIcons.Add, "Add to playlist") { actions.sheet(SheetKind.AddToPlaylist(listOf(t.id))) }
     if (k.playlistId != null) ActionRow(TfIcons.Delete, "Remove from this playlist") {
-        scope.launch(Dispatchers.IO) {
-            val ids = g.library.playlistTracks(k.playlistId).map { it.id }.toMutableList()
-            ids.remove(t.id)
-            g.library.setPlaylistTracks(k.playlistId, ids)
+        g.io.launch {   // not the sheet's scope: it ends with the sheet
+            val before = g.library.playlistTracks(k.playlistId).map { it.id }
+            g.library.setPlaylistTracks(k.playlistId, before - t.id)
+            actions.undo("Removed from the playlist") { withContext(Dispatchers.IO) { g.library.setPlaylistTracks(k.playlistId, before) } }
         }
         actions.closeSheet()
     }
@@ -254,7 +255,7 @@ private fun PlaylistActionsSheet(p: Playlist, actions: UiActions) {
     val g = LocalGraph.current
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    SheetTitle(p.name, "${p.trackCount} songs")
+    SheetTitle(p.name, dev.trueform.player.ui.components.plural(p.trackCount, "song"))
     ActionRow(TfIcons.Edit, "Rename") { actions.sheet(SheetKind.Rename(p)) }
     ActionRow(TfIcons.Share, "Export as M3U") {
         scope.launch {

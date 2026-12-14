@@ -96,15 +96,20 @@ class QueueController(
     fun cycleRepeat() = setRepeat(when (_state.value.repeat) { Repeat.OFF -> Repeat.ALL; Repeat.ALL -> Repeat.ONE; Repeat.ONE -> Repeat.OFF })
 
     fun insertNext(trackIds: List<Long>) {
+        if (trackIds.isEmpty()) return
         val wasEmpty = _state.value.isEmpty
         publish(model.insertNext(_state.value, trackIds))
         if (wasEmpty) sync(reset = true).also { player.prepare() } else sync()
+        // the snackbar's word: a swipe or a menu row leaves nothing else to see when the queue is not on screen
+        _messages.tryEmit(if (trackIds.size == 1) "Playing next" else "${trackIds.size} songs playing next")
     }
 
     fun append(trackIds: List<Long>) {
+        if (trackIds.isEmpty()) return
         val wasEmpty = _state.value.isEmpty
         publish(model.append(_state.value, trackIds))
         if (wasEmpty) sync(reset = true).also { player.prepare() } else sync()
+        _messages.tryEmit(if (trackIds.size == 1) "Added to queue" else "${trackIds.size} songs added to queue")
     }
 
     fun remove(entryId: Long) {
