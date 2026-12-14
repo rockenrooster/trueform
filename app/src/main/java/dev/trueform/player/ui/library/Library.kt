@@ -106,7 +106,8 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
     val g = LocalGraph.current
     val tabsSetting by g.settings.flow(S.libraryTabs).collectAsState(g.settings[S.libraryTabs])
     val tabs = tabsSetting.split(',').map { it.trim() }.filter { it in TAB_LABELS }.ifEmpty { TAB_LABELS.keys.toList() }
-    val tab = tabs.getOrElse(nav.tab.coerceIn(0, tabs.lastIndex)) { "folders" }
+    // a folder page is the folder browser, also when it was opened (from search) while another tab was shown
+    val tab = if (folderId != null) "folders" else nav.tab.takeIf { it in tabs } ?: tabs.first()
     // null until read: a list drawn before then shows other rows, and the scroll position it restores is lost
     val roots by remember { g.library.rootsFlow() }.collectAsState(null)
     // One top folder: open inside it.
@@ -142,7 +143,7 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
             if (tab == "folders" && ancestry.size > 1) {
                 Breadcrumbs(ancestry.map { it.name }) { i -> nav.replaceFolderPath(ancestry.take(i + 1).drop(if (folderId == null || roots?.size == 1) 1 else 0).map { it.id }) }
             }
-            Tabs(tabs.map { TAB_LABELS.getValue(it) }, tabs.indexOf(tab)) { actions.tab(it) }
+            Tabs(tabs.map { TAB_LABELS.getValue(it) }, tabs.indexOf(tab)) { actions.tab(tabs[it]) }
             dev.trueform.player.ui.sync.SyncLine()
             if (scan.phase != Scanner.Phase.IDLE) ScanLine(scan)
         }

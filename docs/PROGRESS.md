@@ -722,3 +722,16 @@ they edited on the PC with the file dates kept never reached the phone.
   folders, one holding 40): the top level 6 of 6 after a swipe or Back, a subfolder after a swipe, Folders and Songs
   after tab switches, a breadcrumb jump to the top, search results after Back. Not checked: a phone; Playlists with
   enough playlists to scroll.
+
+## Follow-up — a folder opened from search is a folder page (2026-12-14)
+
+- A folder opened from search while Albums (or another tab) was shown showed that tab instead of the folder: library
+  pages took their tab from the one last shown, and folder pages are library pages. Folder pages now always show the
+  folder browser. The tab shown is kept by name, not position: going back from such a folder returns to the tab you
+  were on, reordering tabs in Settings keeps the one shown, and a breadcrumb or "Go to folder" lands on Folders
+  (before, "Go to folder" chose the first tab, whatever it was).
+- Checked on the emulator (the temporary AVD, port 5650): Albums, then search, then a folder shows the folder; a swipe
+  goes back to search, Back to Albums; the top breadcrumb lands on Folders; with Albums first in the tab order, "Go to
+  folder" from a song's menu lands in Folders.
+- Found, not fixed: with one music folder, "Go to folder" makes the top folder a level of its own, so going up shows
+  the top level twice (first with an Up button). The breadcrumbs leave it out; "Go to folder" doesn't.

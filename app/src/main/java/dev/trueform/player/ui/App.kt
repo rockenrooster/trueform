@@ -103,7 +103,8 @@ sealed interface Dest {
 @Stable
 class Nav {
     val stack = mutableStateListOf<Dest>(Dest.Library)
-    var tab by mutableStateOf(0)
+    /** The library tab at the top, by name ("albums"); none or a hidden one: the first tab. Folder pages show folders. */
+    var tab by mutableStateOf("")
     var forward by mutableStateOf(true)
     /** Entries opened from the expanded player: popping them opens the player again. */
     val fromPlayer = HashSet<Dest>()
@@ -118,6 +119,7 @@ class Nav {
     fun popToRoot() { forward = false; while (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun replaceFolderPath(ids: List<Long>) {
         forward = false
+        tab = "folders"   // a folder path ends at the top of the folder browser, whatever tab was shown
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
         ids.forEach { stack.add(Dest.Folder(it)) }
     }
@@ -216,11 +218,10 @@ private fun Main(g: AppGraph) {
             override fun closeSheet() { sheet = null }
             override fun expandPlayer() { openPlayer() }
             override fun collapsePlayer() { closePlayer() }
-            override fun tab(i: Int) { nav.tab = i; nav.popToRoot() }
+            override fun tab(name: String) { nav.tab = name; nav.popToRoot() }
             override fun goToFolderOf(t: Track) {
                 scope.launch {
                     val ids = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { g.library.ancestry(t.folderId).map { it.id } }
-                    nav.tab = 0
                     nav.replaceFolderPath(ids)
                     closePlayer()
                 }
@@ -324,6 +325,6 @@ interface UiActions {
     fun closeSheet()
     fun expandPlayer()
     fun collapsePlayer()
-    fun tab(i: Int)
+    fun tab(name: String)
     fun goToFolderOf(t: Track)
 }
