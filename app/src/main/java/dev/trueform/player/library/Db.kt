@@ -55,7 +55,8 @@ class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, VERSI
             available INTEGER NOT NULL DEFAULT 1,
             date_added INTEGER NOT NULL,
             play_count INTEGER NOT NULL DEFAULT 0,
-            last_played INTEGER NOT NULL DEFAULT 0)""")
+            last_played INTEGER NOT NULL DEFAULT 0,
+            thumbs_up_at INTEGER NOT NULL DEFAULT 0)""")
         db.execSQL("CREATE INDEX tracks_folder ON tracks(folder_id)")
         db.execSQL("CREATE INDEX tracks_album ON tracks(album)")
         db.execSQL("CREATE INDEX tracks_artist ON tracks(artist)")
@@ -81,11 +82,9 @@ class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, VERSI
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Before the first release: rebuild. From then on, add a migration per version here.
-        for (t in listOf("tracks", "folders", "scan_roots", "playlists", "playlist_entries", "waveforms")) {
-            db.execSQL("DROP TABLE IF EXISTS $t")
-        }
-        onCreate(db)
+        // Released builds hold playlists, play counts and thumbs up: one migration per version, never a rebuild.
+        // 2: thumbs up (when it was given, 0 for none).
+        if (oldVersion < 2) db.execSQL("ALTER TABLE tracks ADD COLUMN thumbs_up_at INTEGER NOT NULL DEFAULT 0")
     }
 
     inline fun <T> tx(block: SQLiteDatabase.() -> T): T {
@@ -114,7 +113,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, VERSI
         }
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
 
         const val TRACK_COLUMNS = "id, path, folder_id, file_name, title, artist, album, album_artist, genre, year, " +
             "track_no, disc_no, duration_ms, sample_rate, bits, channels, codec, container, bitrate, exact_frames, " +

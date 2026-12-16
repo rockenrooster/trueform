@@ -59,8 +59,10 @@ data class PlaylistEntry(val playlistId: Long, val position: Int, val trackId: L
 `scan_roots` semantics: a path is in the library if its longest matching prefix among the rows has
 `included = true`. Unchecking a subfolder of an included folder adds a row with `included = false`.
 
-Later milestones add `waveforms` (M5), `eq_presets` and `output_profiles` (M6, M8). Use Room migrations from the
-first released build onward; before that, destructive migration is fine.
+Later milestones add `waveforms` (M5), `eq_presets` and `output_profiles` (M6, M8). The database is plain SQLite
+(`Db.kt`), not Room. Released builds hold playlists, play counts and thumbs up, so `Db.onUpgrade` migrates one
+version at a time and never drops a table. Version 2 adds `tracks.thumbs_up_at` (when the thumbs up was given, 0 for
+none). Until version 2 it rebuilt every table.
 
 ## T2. Storage roots and permission
 
@@ -125,7 +127,7 @@ what the last scan found, and a snackbar reports it when it ends.
 - Albums: `GROUP BY album, CASE WHEN albumArtist != '' THEN albumArtist ELSE 'f:' || folderId END` (an album
   without an album-artist tag is "the tracks with this album name in this folder", which suits folder-organised
   libraries and keeps compilations together). Artists: `COALESCE(NULLIF(albumArtist,''), artist)`.
-- Smart lists: recently added (by `dateAdded`), most played, recently played.
+- Smart lists: thumbs up (newest first, all of them), recently added (by `dateAdded`), most played, recently played.
 - `search(text)`: tracks (title, artist, album, file name), albums, artists, folders (name); 50 per group.
 - `playInfo(path)`: `TrackPlayInfo(knownFrames, gain)` for the data source, called off the main thread. Gain from
   the ReplayGain settings (M6); 1.0 until then.

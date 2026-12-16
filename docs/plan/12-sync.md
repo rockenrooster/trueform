@@ -130,7 +130,7 @@ by another app still lands on the pairing confirmation.
 
 ### 6.1 Data (`sync.db`, a database of its own)
 
-Not in `library.db`: its `onUpgrade` drops every table, so its version must never move for sync.
+Not in `library.db`: its `onUpgrade` dropped every table until version 2 (it migrates now), so sync got its own.
 
 ```
 libraries(id PK, name, folder, cache_id, cursor)       chosen libraries and where each lands on the phone

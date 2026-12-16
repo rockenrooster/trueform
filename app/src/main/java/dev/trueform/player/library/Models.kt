@@ -117,7 +117,7 @@ data class Artist(val name: String, val albumCount: Int, val trackCount: Int, va
 
 data class Playlist(val id: Long, val name: String, val trackCount: Int, val smart: SmartList? = null)
 
-enum class SmartList(val title: String) { RECENTLY_ADDED("Recently added"), MOST_PLAYED("Most played"), RECENTLY_PLAYED("Recently played") }
+enum class SmartList(val title: String) { THUMBS_UP("Thumbs up"), RECENTLY_ADDED("Recently added"), MOST_PLAYED("Most played"), RECENTLY_PLAYED("Recently played") }
 
 /** A folder's contents: subfolders (natural order), then its own tracks. */
 data class FolderChildren(val folder: Folder?, val folders: List<Folder>, val tracks: List<Track>)

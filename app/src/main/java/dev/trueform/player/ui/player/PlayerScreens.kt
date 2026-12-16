@@ -430,18 +430,21 @@ fun NowPlaying(
                 }
             }
             val controls: @Composable ColumnScope.() -> Unit = {
-                // title: moves with the artwork, a third as far, fading as it goes
-                AnimatedContent(t, contentKey = { it?.id }, label = "title", transitionSpec = {
-                    if (targetState != null && targetState?.id == swipe.landed) fadeIn(tween(160)) togetherWith fadeOut(snap())
-                    else slideTransition(dir, 0.35f)
-                }) { track ->
-                    Column(Modifier.fillMaxWidth().padding(top = 14.dp).graphicsLayer {
-                        translationX = swipe.offset(track?.id) * 0.35f
-                        alpha = swipe.fade(track?.id)
-                    }) {
-                        T(track?.displayTitle ?: "Nothing playing", Tf.type.display)
-                        T(listOf(track?.displayArtist, track?.album).filter { !it.isNullOrBlank() }.joinToString(" · "), Tf.type.body, c.textSecondary)
+                // title: moves with the artwork, a third as far, fading as it goes; the thumbs up beside it stays
+                Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedContent(t, Modifier.weight(1f), contentKey = { it?.id }, label = "title", transitionSpec = {
+                        if (targetState != null && targetState?.id == swipe.landed) fadeIn(tween(160)) togetherWith fadeOut(snap())
+                        else slideTransition(dir, 0.35f)
+                    }) { track ->
+                        Column(Modifier.fillMaxWidth().graphicsLayer {
+                            translationX = swipe.offset(track?.id) * 0.35f
+                            alpha = swipe.fade(track?.id)
+                        }) {
+                            T(track?.displayTitle ?: "Nothing playing", Tf.type.display)
+                            T(listOf(track?.displayArtist, track?.album).filter { !it.isNullOrBlank() }.joinToString(" · "), Tf.type.body, c.textSecondary)
+                        }
                     }
+                    if (t != null) ThumbsUp(t.id, accent)
                 }
                 // pills
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -537,6 +540,20 @@ private fun PositionText(ui: PlayerUi, modifier: Modifier, remaining: Boolean, t
     // Not offered to accessibility: the seek bar reads out the position, and text changing every second makes Compose
     // compare the whole screen's accessibility nodes every second whenever any accessibility service is on.
     T(txt, Tf.type.numeric, Tf.colors.textSecondary, modifier.clearAndSetSemantics {})
+}
+
+/** The playing track's thumbs up: an outline, filled in the accent once given (Playlists › Thumbs up lists them). */
+@Composable
+private fun ThumbsUp(trackId: Long, accent: Color) {
+    val g = LocalGraph.current
+    // not keyed: the last track's state stays until this one's is read (no flicker between two given ones)
+    var on by remember { mutableStateOf(false) }
+    LaunchedEffect(trackId) { g.library.thumbsUpFlow(trackId).collect { on = it } }
+    IconBtn(if (on) TfIcons.ThumbUpFilled else TfIcons.ThumbUp, "Thumbs up, ${if (on) "on" else "off"}",
+        tint = if (on) accent else Tf.colors.textSecondary, haptic = true) {
+        on = !on
+        g.io.launch { g.library.toggleThumbsUp(trackId) }
+    }
 }
 
 @Composable

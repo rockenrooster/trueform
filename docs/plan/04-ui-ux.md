@@ -158,7 +158,7 @@ the player splits into artwork left, controls right. Build the phone layout in M
 - Update available: a small pill in the top bar ("Update · build 128").
 
 Albums: adaptive grid (minimum cell 156 dp), cover, title, artist. Artists: list with a mosaic thumbnail. Songs:
-one long list with sort choices. Playlists: smart lists first (Recently added, Most played, Recently played), then
+one long list with sort choices. Playlists: smart lists first (Thumbs up, Recently added, Most played, Recently played), then
 the user's. Detail screens share one layout: large header (art, title, counts, Play and Shuffle), then tracks.
 
 ### Mini player
@@ -171,14 +171,14 @@ is its own progress bar. Tap or swipe up: expand. Swipe sideways: next or previo
 
 ```
 ┌──────────────────────────────────────────┐
-│ ⌄    PLAYING FROM · Back in Black   ⧉ ⋮ │  tap the middle: go to that folder
+│ ⌄    PLAYING FROM · Back in Black     ⧉ │  tap the middle: go to that folder
 │                                          │
 │       ┌──────────────────────────┐       │
 │       │                          │       │
 │       │         artwork          │       │  swipe sideways: previous / next
 │       │                          │       │
 │       └──────────────────────────┘       │
-│ Hells Bells                              │
+│ Hells Bells                           👍︎ │  thumbs up
 │ AC/DC · Back in Black                    │  tap: go to artist / album
 │ ⟨FLAC 24/96⟩ ⟨→ WH-1000XM5⟩ ⟨EQ Rock⟩ ●  │  format · output · EQ · limiter dot
 │                                          │
@@ -198,6 +198,9 @@ is its own progress bar. Tap or swipe up: expand. Swipe sideways: next or previo
   A pager so neighbours slide in under the finger.
 - Pills are informative buttons: format → track info sheet; output → output and cast chooser; EQ → equaliser. The
   dot after them glows `limit` while the limiter is reducing gain.
+- Thumbs up (the owner asked for it on 2026-12-15): beside the title, an outline that fills in `accent` once given.
+  Playlists › Thumbs up lists every one, newest first. Kept in `tracks.thumbs_up_at`, so a file that is moved or
+  re-tagged keeps it (the scanner keeps its row).
 - Transport: shuffle and repeat show their logical state (`accent` when on; repeat-one shows a "1").
 - Bottom row: Equalizer (shows the preset name under the icon when on), Lyrics (`accent` while shown; dimmed and
   inactive when the file has none), Queue, Sleep timer (shows remaining minutes when armed), More (add to playlist, go

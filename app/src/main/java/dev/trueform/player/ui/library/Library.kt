@@ -468,9 +468,9 @@ private fun PlaylistsTab(actions: UiActions, toTop: Flow<Unit>) {
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = ContentPadding) {
         item { SectionTitle("SMART LISTS") }
         items(SmartList.entries) { s ->
-            ListRow(s.title, when (s) { SmartList.RECENTLY_ADDED -> "Newest files first"; SmartList.MOST_PLAYED -> "By play count"; SmartList.RECENTLY_PLAYED -> "Last played first" },
+            ListRow(s.title, when (s) { SmartList.THUMBS_UP -> "Newest thumbs up first"; SmartList.RECENTLY_ADDED -> "Newest files first"; SmartList.MOST_PLAYED -> "By play count"; SmartList.RECENTLY_PLAYED -> "Last played first" },
                 art = { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
-                    Icon(when (s) { SmartList.RECENTLY_ADDED -> TfIcons.Add; SmartList.MOST_PLAYED -> TfIcons.Star; SmartList.RECENTLY_PLAYED -> TfIcons.History }, null, tint = c.textSecondary)
+                    Icon(when (s) { SmartList.THUMBS_UP -> TfIcons.ThumbUp; SmartList.RECENTLY_ADDED -> TfIcons.Add; SmartList.MOST_PLAYED -> TfIcons.Star; SmartList.RECENTLY_PLAYED -> TfIcons.History }, null, tint = c.textSecondary)
                 } }) { actions.open(Dest.Smart(s)) }
         }
         item { SectionTitle("PLAYLISTS") }
@@ -537,7 +537,11 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
         }
         if (list == null) return@Column
         if (list.isEmpty()) {
-            EmptyState(TfIcons.Note, "Nothing here yet", if (dest is Dest.Playlist) "Add songs with a long press on any song." else "Play some music first.")
+            EmptyState(TfIcons.Note, "Nothing here yet", when {
+                dest is Dest.Playlist -> "Add songs with a long press on any song."
+                dest is Dest.Smart && dest.list == SmartList.THUMBS_UP -> "Tap the thumbs up beside a song's title in the player."
+                else -> "Play some music first."
+            })
             return@Column
         }
         val state = rememberLazyListState()

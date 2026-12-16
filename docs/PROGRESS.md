@@ -771,3 +771,23 @@ shown it beside a strip along the bottom and a fainter waveform, the owner kept 
   no preview. `enableOnBackInvokedCallback` is on.
 - Checked on the emulator: the gesture held half-way, then cancelled and committed; the Back key; the gesture over a
   menu and over the open player; a swipe up a folder in the list; opening pages after a gesture.
+
+## Follow-up — thumbs up (2026-12-15)
+
+The owner asked for a "thumbs up" tag they can give any song from the player.
+- Now Playing has a thumbs up beside the title: an outline, filled in the accent once given (TalkBack: "Thumbs up,
+  on/off"). One tap gives it, another takes it back. It stays put while the title slides with a track change.
+- Playlists › Thumbs up (the first smart list, so also in Android Auto) lists every song given one, newest first,
+  with no 200-song cap. An open list follows a change made in the player.
+- Kept in the library database, not in the files: `tracks.thumbs_up_at`, when it was given (0 for none). A file that
+  is moved or re-tagged keeps it, as it keeps its play count (the scanner keeps the row); a file that is deleted
+  loses it.
+- **Decided:** `library.db` migrates from now on. Its `onUpgrade` dropped every table (fine before the first release);
+  released builds hold playlists and play counts, so version 2 adds the column with `ALTER TABLE` and each later
+  version gets its own step. 03-library-scanner.md and 12-sync.md say so.
+- Checked on the emulator (temporary AVD, port 5650): build 62's debug app with 21 songs, a play counted and a
+  playlist of 2, upgraded in place to this build: version 2, the column added, the play count and the playlist kept.
+  Then: the button off and on (the database has the time), next and back show each song's own state, the Thumbs up
+  list, removing it from the player while the list is open empties the list, the list's empty text. A fresh install
+  creates version 2, and a thumbs up survives a force stop.
+- Not checked: a phone; landscape.

@@ -153,6 +153,8 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
     fun trackCount(): Int = db.long("SELECT COUNT(*) FROM tracks")?.toInt() ?: 0
 
     fun smart(list: SmartList, limit: Int = 200): List<Track> = when (list) {
+        // all of them, newest first: each one was given by hand
+        SmartList.THUMBS_UP -> db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE thumbs_up_at > 0 ORDER BY thumbs_up_at DESC", map = Db::track)
         SmartList.RECENTLY_ADDED -> db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks ORDER BY date_added DESC, id DESC LIMIT ?", limit, map = Db::track)
         SmartList.MOST_PLAYED -> db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE play_count > 0 ORDER BY play_count DESC, last_played DESC LIMIT ?", limit, map = Db::track)
         SmartList.RECENTLY_PLAYED -> db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE last_played > 0 ORDER BY last_played DESC LIMIT ?", limit, map = Db::track)
@@ -239,6 +241,16 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         db.writableDatabase.execSQL("UPDATE tracks SET play_count = play_count + 1, last_played = ? WHERE id = ?",
             arrayOf<Any>(System.currentTimeMillis(), trackId))
         db.changed(Db.Group.TRACKS)
+    }
+
+    fun thumbsUpFlow(trackId: Long): Flow<Boolean> =
+        watch(Db.Group.TRACKS) { (db.long("SELECT thumbs_up_at FROM tracks WHERE id = ?", trackId) ?: 0L) > 0 }
+
+    /** A toggle in SQL: two quick taps cancel out in whatever order their writes run. */
+    fun toggleThumbsUp(trackId: Long) {
+        db.writableDatabase.execSQL("UPDATE tracks SET thumbs_up_at = CASE WHEN thumbs_up_at > 0 THEN 0 ELSE ? END WHERE id = ?",
+            arrayOf<Any>(System.currentTimeMillis(), trackId))
+        db.changed(Db.Group.TRACKS, Db.Group.PLAYLISTS)   // PLAYLISTS: an open Thumbs up list follows
     }
 
     // --- scan roots ------------------------------------------------------------------------------------------------
