@@ -804,11 +804,14 @@ class SyncEngine(
                         count += deleteTree(File(lib.folder, rel)) { f -> ledger[relOf(lib, f)]?.phoneOnly != false }
                     } catch (e: SyncApi.HttpError) { err = e.message } catch (e: IOException) { err = "Can't reach ${conf.serverName.ifBlank { "the PC" }}. Nothing was deleted." }
                 } else {
-                    val key = SyncPlanner.key(lib.id, rel)
-                    val rules = db.rules().toMutableMap()
-                    rules[key] = false
-                    excluded += key
-                    db.setRules(rules)
+                    // only what has synced copies stops syncing (and offers Undo): a file never synced just goes
+                    if (locals.any { !it.phoneOnly }) {
+                        val key = SyncPlanner.key(lib.id, rel)
+                        val rules = db.rules().toMutableMap()
+                        rules[key] = false
+                        excluded += key
+                        db.setRules(rules)
+                    }
                     for (l in locals) db.dropLocal(lib.id, l.path)
                     count += deleteTree(File(lib.folder, rel))
                 }

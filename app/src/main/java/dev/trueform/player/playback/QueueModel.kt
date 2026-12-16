@@ -101,6 +101,10 @@ class QueueModel(private val ids: () -> Long, private val random: Random = Rando
         return s.copy(entries = entries, index = index, natural = s.natural?.minus(entryId))
     }
 
+    /** Every entry of [trackIds] (songs deleted from the phone), each as [remove] does it; unchanged, the same state. */
+    fun removeTracks(s: QueueState, trackIds: Set<Long>): QueueState =
+        s.entries.filter { it.trackId in trackIds }.fold(s) { acc, e -> remove(acc, e.id) }
+
     fun move(s: QueueState, from: Int, to: Int): QueueState {
         if (from == to || from !in s.entries.indices || to !in s.entries.indices) return s
         val entries = s.entries.toMutableList()

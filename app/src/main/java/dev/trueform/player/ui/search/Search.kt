@@ -52,9 +52,7 @@ import dev.trueform.player.ui.library.TrackRow
 import dev.trueform.player.ui.player.PlayerUi
 import dev.trueform.player.ui.sheets.SheetKind
 import dev.trueform.player.ui.theme.Tf
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 
 @UnstableApi
 @Composable
@@ -73,7 +71,7 @@ fun SearchScreen(ui: PlayerUi, actions: UiActions) {
     }
     val result by produceState<LibraryRepo.SearchResult?>(null, text) {
         delay(150)
-        value = if (text.isBlank()) null else withContext(Dispatchers.IO) { g.library.search(text) }
+        if (text.isBlank()) value = null else g.library.searchFlow(text).collect { value = it }
     }
     val q by g.queue.state.collectAsState()
     Column(Modifier.fillMaxSize().statusBarsPadding()) {

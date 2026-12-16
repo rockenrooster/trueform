@@ -9,6 +9,7 @@ import dev.trueform.player.playback.Repeat
 import dev.trueform.player.playback.WindowPlanner
 import dev.trueform.player.playback.WindowPlanner.Op
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -31,6 +32,18 @@ class QueueTest {
         val s3 = model.setShuffle(model.jump(s2, 7), false)
         assertEquals((100L..119L).toList() + listOf(200L, 201L), tracks(s3))
         assertEquals(s2.entries[7].id, s3.current!!.id)
+    }
+
+    @Test
+    fun deletedSongsLeaveTheQueue() {
+        var s = model.play(listOf(1L, 2L, 3L, 2L, 4L), 1, false, Repeat.OFF, null)   // song 2 twice, the first playing
+        s = model.removeTracks(s, setOf(2L, 3L))
+        assertEquals(listOf(1L, 4L), tracks(s))
+        assertEquals(4L, s.current!!.trackId)   // the one playing went: the next one left takes its place
+        assertSame(s, model.removeTracks(s, setOf(9L)))
+        s = model.removeTracks(s, setOf(1L))   // before the one playing
+        assertEquals(0, s.index); assertEquals(4L, s.current!!.trackId)
+        assertTrue(model.removeTracks(s, setOf(4L)).isEmpty)
     }
 
     @Test

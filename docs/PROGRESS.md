@@ -791,3 +791,41 @@ The owner asked for a "thumbs up" tag they can give any song from the player.
   list, removing it from the player while the list is open empties the list, the list's empty text. A fresh install
   creates version 2, and a thumbs up survives a force stop.
 - Not checked: a phone; landscape.
+
+## Follow-up — deleting songs (2026-12-16)
+
+The owner: deleting a song was "bugged and janked". A screen recording on the emulator showed why. Fixed:
+- The red Delete button grew across the sheet while its bar filled, pushing Cancel aside, then snapped back to its
+  size once armed: the bar was a child box sized to a share of the row. It is drawn inside the button now, which keeps
+  its size (Review's "Delete on PC" sheets share it).
+- After Delete the song stayed listed for about 2.5 s, until a rescan found it gone, and then the scan line pushed the
+  list down and back up; nothing said it was done. Now the library drops deleted songs at once (`Scanner.forget`: their
+  rows and waveforms, folders left empty, playlists relinked) and a snackbar says `Deleted "…"`. Synced files keep sync's
+  snackbar with Undo. The scan that still follows is silent: the scan line shows only for a scan still running after a
+  second.
+- The queue kept deleted songs: reaching one said "Can't play … Source error", and three in a row stopped playback. They
+  leave the queue now (`QueueModel.removeTracks`, JVM-tested); the song playing gives way to the next one, and a queue
+  left empty closes the player.
+- The delete ran in the sheet's coroutine scope, cancelled when the sheet closed: a delete waiting for a sync run was
+  dropped without a word, and an error from the PC never showed. It runs on the app's scope.
+- Without All files access a delete did nothing and said nothing. It now says the song couldn't be deleted and offers
+  the All files access page.
+- When paired, opening the Delete sheet read the sync ledger (every synced file) and the PC's index on the main thread.
+  They are read off it, before the sheet opens.
+- A menu giving way to another sheet (Delete…, Add to playlist) resized in one frame; sheets animate their height now.
+- A folder page whose last song is deleted goes up to its parent, and an album or artist page whose last song is
+  deleted closes (before: an empty page under the old name). Search results follow library changes, so a song deleted
+  from them leaves the list. A playlist's count leaves out songs whose files are gone, as its page does.
+- Over the open player, snackbars sit on the artwork under the top bar: at the bottom they covered the play button.
+- The sheet says a delete can't be undone, and a folder's says that everything in it goes.
+- Sync: deleting a file in a sync folder that was never synced no longer adds an exclusion and offers an Undo that could
+  not bring it back (12-sync.md 6.3).
+- Checked on the emulator (temporary AVD made like `Trueform_API35`, port 5650, debug build), recorded with
+  `screenrecord`: a song deleted from its folder (row gone in about 0.3 s, snackbar, queue 21 to 20, the follow-up scan
+  found nothing and stayed hidden); the playing song deleted from the player (the next one plays, the player stays open,
+  the snackbar over the artwork, the emptied folder page closed underneath) and from its folder list; a folder deleted
+  from its menu (files gone, totals updated); a song deleted from search results; an album's last song deleted on its
+  page (back to Albums); a playlist's count after one of its songs was deleted; All files access denied (the message,
+  and its button opens the setting). JVM tests: 62 passed.
+- Not checked: a phone, so no frame times (the sheet's resize and the arming bar were judged on the emulator's
+  recording only); synced files (no PC in this run); landscape.

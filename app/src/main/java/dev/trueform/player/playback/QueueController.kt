@@ -119,6 +119,16 @@ class QueueController(
         if (before.current?.id == entryId) sync(reset = true).also { if (s.isEmpty) player.stop() } else sync()
     }
 
+    /** Songs deleted from the phone leave the queue; when the one playing goes, the next one takes its place. */
+    fun dropTracks(trackIds: Collection<Long>) {
+        val ids = trackIds.toSet()
+        val before = _state.value
+        val s = model.removeTracks(before, ids)
+        if (s === before) return
+        publish(s)
+        if (before.current?.trackId in ids) sync(reset = true).also { if (s.isEmpty) player.stop() } else sync()
+    }
+
     fun move(from: Int, to: Int) {
         publish(model.move(_state.value, from, to))
         sync()

@@ -48,6 +48,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
+import dev.trueform.player.AppGraph
 import dev.trueform.player.BuildConfig
 import dev.trueform.player.library.NaturalOrder
 import dev.trueform.player.settings.Category
@@ -892,48 +895,81 @@ fun ArmedButtons(button: String, onCancel: () -> Unit, onConfirm: () -> Unit, ar
     val c = Tf.colors
     val arm = remember(armKey) { Animatable(0f) }
     LaunchedEffect(armKey) { arm.animateTo(1f, tween(1000, easing = LinearEasing)) }
-    val ready = arm.value >= 1f
+    val ready by remember(arm) { derivedStateOf { arm.value >= 1f } }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
         PillButton("Cancel", null, primary = false, onClick = onCancel)
-        Box(Modifier.height(36.dp).clip(RoundedCornerShape(50)).background(if (ready) c.danger else c.danger.copy(alpha = 0.14f))
+        // The bar is drawn across the button's own width. As a child box filling a share of the width, it widened the
+        // button towards the whole row during the second (pushing Cancel aside), and the button then snapped back.
+        Box(Modifier.height(36.dp).clip(RoundedCornerShape(50))
+            .drawBehind {
+                drawRect(if (ready) c.danger else c.danger.copy(alpha = 0.14f))
+                if (!ready) drawRect(c.danger.copy(alpha = 0.32f), size = size.copy(width = size.width * arm.value))
+            }
             .border(1.dp, c.danger.copy(alpha = 0.55f), RoundedCornerShape(50))
-            .tfClickable(enabled = ready, label = button, onClick = onConfirm), contentAlignment = Alignment.CenterStart) {
-            if (!ready) Box(Modifier.fillMaxHeight().fillMaxWidth(arm.value).background(c.danger.copy(alpha = 0.32f)))
+            .tfClickable(enabled = ready, label = button, onClick = onConfirm), contentAlignment = Alignment.Center) {
             T(button, Tf.type.label.copy(fontWeight = FontWeight.SemiBold), if (ready) Color(0xFF2A0606) else c.danger,
                 Modifier.padding(horizontal = 16.dp))
         }
     }
 }
 
-/** The Delete sheet of the song, folder and selection menus (docs/plan/12-sync.md section 2, last-but-one row). */
+/**
+ * The Delete sheet for [paths], from the song and folder menus. The sync ledgers that decide its choices are read here,
+ * off the main thread (they hold every synced file), not while the sheet is drawn.
+ */
+suspend fun deleteSheet(g: AppGraph, paths: List<String>, title: String, sub: String, folder: Boolean): SheetKind.Delete =
+    withContext(Dispatchers.IO) {
+        val synced = g.sync.state.value.paired && paths.any { g.sync.isSynced(it) }
+        SheetKind.Delete(paths, title, sub, folder, synced, synced && paths.any { g.sync.mayDeleteOnPc(it) })
+    }
+
+/** The Delete sheet of the song and folder menus (docs/plan/12-sync.md section 2, last-but-one row). */
 @UnstableApi
 @Composable
-fun DeleteSheet(paths: List<String>, title: String, sub: String, actions: UiActions) {
+fun DeleteSheet(k: SheetKind.Delete, actions: UiActions) {
     val g = LocalGraph.current
     val c = Tf.colors
-    val scope = rememberCoroutineScope()
-    val synced = remember(paths) { g.sync.state.value.paired && paths.any { g.sync.isSynced(it) } }
-    val pcToo = remember(paths) { synced && paths.any { g.sync.mayDeleteOnPc(it) } }
+    val ctx = LocalContext.current
     var alsoPc by remember { mutableStateOf(false) }
     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        T("Delete \"$title\"?", Tf.type.title, maxLines = 2)
-        T(sub, Tf.type.caption, c.textSecondary)
-        if (pcToo) {
+        T("Delete \"${k.title}\"?", Tf.type.title, maxLines = 2)
+        T(k.sub, Tf.type.caption, c.textSecondary)
+        if (k.pcToo) {
             Option(!alsoPc, "Remove from this phone", "Stays on your PC. It comes back only if you tick it again in Folders to sync.", danger = false) { alsoPc = false }
             Option(alsoPc, "Delete from phone and PC", "Your PC keeps it in Cloudform's Trash for 30 days, and you can undo it right after.", danger = true) { alsoPc = true }
-        } else if (synced) {
+        } else if (k.synced) {
             T("It leaves this phone and stays on your PC; tick it again in Folders to sync to get it back. Only an admin can delete it on the PC: another account added it.",
                 Tf.type.body, c.textSecondary, maxLines = 4)
         } else {
-            T("It's deleted from this phone.", Tf.type.body, c.textSecondary)
+            T(if (k.folder) "The folder and everything in it are deleted from this phone. This can't be undone."
+                else "It's deleted from this phone. This can't be undone.", Tf.type.body, c.textSecondary, maxLines = 3)
         }
         ArmedButtons(if (alsoPc) "Delete everywhere" else "Delete", { actions.closeSheet() }, armKey = alsoPc, onConfirm = {
             actions.closeSheet()
-            scope.launch {
-                val err = g.sync.deleteHere(paths, alsoPc && pcToo)
-                if (err != null) actions.sheet(SheetKind.Message("Not deleted on the PC", err))
-            }
+            // not the sheet's scope: it ends with the sheet, which cancelled a delete still waiting for a sync run
+            // and always dropped its error
+            g.main.launch { delete(g, k, alsoPc && k.pcToo, actions, ctx) }
         })
+    }
+}
+
+/** Deletes; the library, the queue and the screen follow at once (not after the next scan), and it says what happened. */
+@UnstableApi
+private suspend fun delete(g: AppGraph, k: SheetKind.Delete, alsoPc: Boolean, actions: UiActions, ctx: android.content.Context) {
+    val err = g.sync.deleteHere(k.paths, alsoPc)
+    val (gone, left) = withContext(Dispatchers.IO) { g.scanner.forget(k.paths) }
+    g.queue.dropTracks(gone)   // a deleted song playing gives way to the next; none is left to fail when reached
+    if (g.queue.state.value.isEmpty) actions.collapsePlayer()
+    val noAccess = Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()
+    when {
+        err != null -> actions.sheet(SheetKind.Message("Not deleted on the PC", err))
+        left > 0 -> actions.sheet(SheetKind.Message("Not deleted",
+            (if (k.folder) "${plural(left, "song")} in \"${k.title}\" couldn't be deleted." else "\"${k.title}\" couldn't be deleted.") +
+                if (noAccess) " TrueForm needs All files access to delete music: allow it, then delete again." else " The phone didn't allow it.",
+            button = if (noAccess) "Allow All files access" else null, onButton = {
+                runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}"))) }
+            }))
+        !k.synced -> actions.snack("Deleted \"${k.title}\"")   // synced ones: sync's snackbar, with Undo
     }
 }
 

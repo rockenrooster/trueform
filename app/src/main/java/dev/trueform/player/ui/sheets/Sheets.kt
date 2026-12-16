@@ -1,5 +1,6 @@
 package dev.trueform.player.ui.sheets
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -77,6 +78,7 @@ import dev.trueform.player.ui.components.TfIcons
 import dev.trueform.player.ui.components.formatDuration
 import dev.trueform.player.ui.components.formatTotal
 import dev.trueform.player.ui.player.PlayerUi
+import dev.trueform.player.ui.sync.deleteSheet
 import dev.trueform.player.ui.theme.Tf
 import dev.trueform.player.ui.theme.tfClickable
 import kotlinx.coroutines.Dispatchers
@@ -97,8 +99,12 @@ sealed interface SheetKind {
     data object Timer : SheetKind
     data object Output : SheetKind
     data object Update : SheetKind
-    /** Delete files or folders of the phone; synced ones may go from the PC too (docs/plan/12-sync.md section 2). */
-    data class Delete(val paths: List<String>, val title: String, val sub: String) : SheetKind
+    /**
+     * Delete files or folders of the phone; synced ones may go from the PC too (docs/plan/12-sync.md section 2). Made by
+     * `deleteSheet`, which reads [synced] (some have synced copies) and [pcToo] (this account may delete some on the PC).
+     */
+    data class Delete(val paths: List<String>, val title: String, val sub: String, val folder: Boolean,
+                      val synced: Boolean, val pcToo: Boolean) : SheetKind
     /** Text, scrollable when long and selectable, with an optional action button; [copy]: a Copy button (logs). */
     data class Message(val title: String, val body: String, val button: String? = null, val copy: Boolean = false,
                        val onButton: (() -> Unit)? = null) : SheetKind
@@ -114,7 +120,8 @@ fun SheetHost(kind: SheetKind, ui: PlayerUi, actions: UiActions) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = { actions.closeSheet() }, sheetState = state, containerColor = c.surface1,
         contentColor = c.text, scrimColor = c.bg.copy(alpha = 0.6f), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-        Column(Modifier.navigationBarsPadding()) {
+        // a menu giving way to a shorter or taller sheet (Delete…, Add to playlist) resizes smoothly, not in one frame
+        Column(Modifier.animateContentSize().navigationBarsPadding()) {
             when (kind) {
                 SheetKind.Queue -> QueueSheet(ui, actions)
                 is SheetKind.TrackActions -> TrackActionsSheet(kind, actions)
@@ -131,7 +138,7 @@ fun SheetHost(kind: SheetKind, ui: PlayerUi, actions: UiActions) {
                 SheetKind.Timer -> TimerSheet(actions)
                 SheetKind.Output -> OutputSheet(actions)
                 SheetKind.Update -> UpdateSheet(actions)
-                is SheetKind.Delete -> dev.trueform.player.ui.sync.DeleteSheet(kind.paths, kind.title, kind.sub, actions)
+                is SheetKind.Delete -> dev.trueform.player.ui.sync.DeleteSheet(kind, actions)
                 is SheetKind.Message -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // Copy beside the title: a long log fills the half-open sheet, and a button under it would be hidden
                     val context = androidx.compose.ui.platform.LocalContext.current
@@ -214,7 +221,7 @@ private fun TrackActionsSheet(k: SheetKind.TrackActions, actions: UiActions) {
     ActionRow(TfIcons.Folder, "Go to folder") { actions.closeSheet(); actions.goToFolderOf(t) }
     ActionRow(TfIcons.Info, "Track info") { actions.sheet(SheetKind.Info(t)) }
     ActionRow(TfIcons.Delete, "Delete…", Tf.colors.danger) {
-        actions.sheet(SheetKind.Delete(listOf(t.path), t.displayTitle, listOf(t.displayArtist, t.album).filter { it.isNotBlank() }.joinToString(" · ")))
+        scope.launch { actions.sheet(deleteSheet(g, listOf(t.path), t.displayTitle, listOf(t.displayArtist, t.album).filter { it.isNotBlank() }.joinToString(" · "), folder = false)) }
     }
 }
 
@@ -238,7 +245,7 @@ private fun FolderActionsSheet(f: Folder, actions: UiActions) {
         scope.launch { val ids = withContext(Dispatchers.IO) { g.library.tracksUnder(f.id, true) }; actions.sheet(SheetKind.AddToPlaylist(ids)) }
     }
     ActionRow(TfIcons.Delete, "Delete…", Tf.colors.danger) {
-        actions.sheet(SheetKind.Delete(listOf(f.path), f.name, "${dev.trueform.player.ui.components.plural(f.tracksTotal, "song")} · ${formatTotal(f.durationTotalMs)}"))
+        scope.launch { actions.sheet(deleteSheet(g, listOf(f.path), f.name, "${dev.trueform.player.ui.components.plural(f.tracksTotal, "song")} · ${formatTotal(f.durationTotalMs)}", folder = true)) }
     }
     ActionRow(TfIcons.Close, "Exclude from library", Tf.colors.danger) {
         scope.launch(Dispatchers.IO) {

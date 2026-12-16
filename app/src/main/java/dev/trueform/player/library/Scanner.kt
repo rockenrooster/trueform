@@ -149,6 +149,33 @@ class Scanner(
         wake.trySend(Unit)
     }
 
+    /**
+     * Songs deleted inside TrueForm leave the library at once, not seconds later with the next scan (which still
+     * follows): the rows at or under [paths] whose files are gone, their waveforms, and folders left empty. Answers their
+     * ids, and how many songs there are still on the phone (not deleted, or on a volume that is not there).
+     */
+    fun forget(paths: List<String>): Pair<List<Long>, Int> {
+        data class Row(val id: Long, val path: String, val available: Boolean)
+        val rows = paths.flatMap { p ->
+            db.query("SELECT id, path, available FROM tracks WHERE path = ? OR path LIKE ? ESCAPE '\\'", p, "${escape(p)}/%") {
+                Row(it.getLong(0), it.getString(1), it.getInt(2) != 0)
+            }
+        }
+        val gone = rows.filter { it.available && !File(it.path).exists() }
+        if (gone.isNotEmpty()) {
+            db.tx {
+                for (r in gone) {
+                    delete("tracks", "id = ?", arrayOf(r.id.toString()))
+                    delete("waveforms", "track_id = ?", arrayOf(r.id.toString()))
+                }
+            }
+            rebuildFolders(repo.scanRoots().filter { it.included && !File(it.path).let { f -> f.isDirectory && f.canRead() } }.map { it.path })
+            repo.relinkPlaylists()
+            db.changed(Db.Group.TRACKS, Db.Group.FOLDERS, Db.Group.PLAYLISTS)
+        }
+        return gone.map { it.id } to rows.size - gone.size
+    }
+
     // --- the scan --------------------------------------------------------------------------------------------------
 
     private data class Found(val path: String, val name: String, val dir: String, val size: Long, val mtime: Long)

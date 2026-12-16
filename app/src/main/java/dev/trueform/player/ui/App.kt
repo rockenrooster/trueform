@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.SnackbarHost
@@ -235,6 +236,7 @@ private fun Main(g: AppGraph) {
             override fun open(d: Dest) = nav.push(d)
             override fun openFromPlayer(d: Dest) = pushFromPlayer(d)
             override fun back() = back()
+            override fun leave(d: Dest) { if (nav.top == d) { nav.fromPlayer -= d; nav.pop() } }
             override fun sheet(k: SheetKind) { sheet = k }
             override fun undo(message: String, run: suspend () -> Unit) {
                 scope.launch {
@@ -242,6 +244,7 @@ private fun Main(g: AppGraph) {
                         androidx.compose.material3.SnackbarResult.ActionPerformed) run()
                 }
             }
+            override fun snack(message: String) { scope.launch { snackbar.showSnackbar(message) } }
             override fun closeSheet() { sheet = null }
             override fun expandPlayer() { openPlayer() }
             override fun collapsePlayer() { closePlayer() }
@@ -345,8 +348,11 @@ private fun Main(g: AppGraph) {
                 player()
             }
         }
-        // the app's colours, not Material's: a raised dark surface, the action (Undo) in the accent
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp)) { data ->
+        // the app's colours, not Material's: a raised dark surface, the action (Undo) in the accent. Over the open
+        // player it sits on the artwork, below the top bar: at the bottom it hid the play button.
+        val overPlayer = playerOpen && !wide
+        SnackbarHost(snackbar, if (overPlayer) Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp)
+            else Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp)) { data ->
             androidx.compose.material3.Snackbar(data, containerColor = Tf.colors.surface3, contentColor = Tf.colors.text,
                 actionColor = Tf.colors.accent)
         }
@@ -359,9 +365,13 @@ interface UiActions {
     fun open(d: Dest)
     fun openFromPlayer(d: Dest)
     fun back()
+    /** Closes page [d] when it is the one shown, leaving any sheet and the player as they are (its content is gone). */
+    fun leave(d: Dest)
     fun sheet(k: SheetKind)
     /** A snackbar saying what was done, with Undo running [run]. */
     fun undo(message: String, run: suspend () -> Unit)
+    /** A snackbar saying what was done, when there is nothing to undo. */
+    fun snack(message: String)
     fun closeSheet()
     fun expandPlayer()
     fun collapsePlayer()

@@ -99,6 +99,7 @@ import dev.trueform.player.ui.theme.Tf
 import dev.trueform.player.ui.theme.tfClickable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
@@ -125,6 +126,10 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
     }
     val title = if (tab == "folders") ancestry.lastOrNull()?.name ?: "Library" else TAB_LABELS[tab] ?: "Library"
     val scan by g.scanner.progress.collectAsState()
+    // A quick scan (after a delete, or Android's media index changing) passes without a word: the line, which moves
+    // the list down and back up, shows only for a scan still running after a second.
+    val scanning = scan.phase != Scanner.Phase.IDLE
+    val scanShown by produceState(false, scanning) { value = false; if (scanning) { delay(1000); value = true } }
     val scope = rememberCoroutineScope()
     val swipe = remember { Animatable(0f) }
     val tabStates = rememberSaveableStateHolder()   // each tab keeps its scroll position while another one is shown
@@ -157,7 +162,7 @@ fun LibraryScreen(nav: Nav, folderId: Long?, ui: PlayerUi, actions: UiActions) {
                 if (tabs[i] == tab && folderId == null) toTop.tryEmit(Unit) else actions.tab(tabs[i])
             }
             dev.trueform.player.ui.sync.SyncLine()
-            if (scan.phase != Scanner.Phase.IDLE) ScanLine(scan)
+            if (scanning && scanShown) ScanLine(scan)
         }
         Box(Modifier.weight(1f).then(if (folderId != null && tab == "folders") Modifier.swipeUp(swipe, scope) { actions.back() } else Modifier)) {
             Box(Modifier.fillMaxSize().then(follow)) {
@@ -231,6 +236,9 @@ private fun FolderContent(folderId: Long?, roots: List<Folder>, ui: PlayerUi, ac
     val q by g.queue.state.collectAsState()
     val currentTrackId = q.current?.trackId
     val ch = content ?: return
+    // the folder is gone (its last song deleted): up to the folder above, not an empty page under the old name
+    val gone = folderId != null && ch.folder == null
+    LaunchedEffect(gone) { if (gone) actions.leave(Dest.Folder(folderId!!)) }
     if (folderId == null && roots.isEmpty()) {
         EmptyState(TfIcons.Library, "No music found", "Choose the folders that hold your music, or wait for the scan to finish.",
             "Choose folders" to { actions.open(Dest.Folders) })
@@ -536,6 +544,9 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
             }
         }
         if (list == null) return@Column
+        // an album or artist whose last song was deleted is gone: back, not an empty page without a title
+        val gone = list.isEmpty() && (dest is Dest.Album || dest is Dest.Artist)
+        LaunchedEffect(gone) { if (gone) actions.leave(dest) }
         if (list.isEmpty()) {
             EmptyState(TfIcons.Note, "Nothing here yet", when {
                 dest is Dest.Playlist -> "Add songs with a long press on any song."

@@ -165,6 +165,9 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
     data class SearchResult(val tracks: List<Track>, val albums: List<Album>, val artists: List<Artist>, val folders: List<Folder>)
 
     // ponytail: LIKE scan, fine to ~100k rows; switch to FTS4 if search lags
+    /** [search] again when the library changes: a song deleted from the results leaves them. */
+    fun searchFlow(text: String): Flow<SearchResult> = watch(Db.Group.TRACKS, Db.Group.FOLDERS) { search(text) }
+
     fun search(text: String, limit: Int = 50): SearchResult {
         val q = text.trim()
         if (q.isEmpty()) return SearchResult(emptyList(), emptyList(), emptyList(), emptyList())
@@ -281,8 +284,9 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
 
     // --- playlists -------------------------------------------------------------------------------------------------
 
+    // only entries with a song: one whose file was deleted stays (relinked if it comes back) but is not listed or counted
     fun playlists(): List<Playlist> = db.query(
-        "SELECT p.id, p.name, (SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id = p.id) FROM playlists p") {
+        "SELECT p.id, p.name, (SELECT COUNT(e.track_id) FROM playlist_entries e WHERE e.playlist_id = p.id) FROM playlists p") {
         Playlist(it.getLong(0), it.getString(1), it.getInt(2))
     }.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
 

@@ -179,7 +179,8 @@ A library added on the PC later shows up in Folders to sync. With "Everything on
 ### 6.3 Decisions
 
 Review applies a choice at once. "Keep off this phone" and "Remove from this phone" add an exclusion to `sync_rules`
-(the folder then shows as partly ticked). "Delete on PC too" and "Delete from phone and PC" first show what they
+(the folder then shows as partly ticked). A file in a sync folder that was never synced (phone only) is simply deleted:
+no exclusion, and no Undo, which could not bring it back. "Delete on PC too" and "Delete from phone and PC" first show what they
 affect (songs, folders, size); their red button works only after a second, while a bar fills (Cloudform's rule
 against quick taps); then a snackbar offers Undo for 10 seconds (restore from the Trash, files back on the phone).
 Send to PC uses Cloudform's chunked upload: 8 MiB chunks, resumable, the PC checks the hash before the file lands.
