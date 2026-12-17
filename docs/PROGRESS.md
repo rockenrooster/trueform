@@ -791,6 +791,12 @@ The owner asked for a "thumbs up" tag they can give any song from the player.
   list, removing it from the player while the list is open empties the list, the list's empty text. A fresh install
   creates version 2, and a thumbs up survives a force stop.
 - Not checked: a phone; landscape.
+- 2026-12-16, the owner: the mark shows in song lists too, as a mark only (not a button). Every song row (folders,
+  Songs, albums, artists, playlists, search) ends with a small filled thumb in the accent when the song has one, and
+  so do the queue's rows. Lists follow a change made in the player; the queue reads the marks from the database, as
+  its own track copies are cached. Checked on the emulator (temporary AVD, port 5650): marks given in the player show
+  in the open folder list underneath, after the playing bars and a format pill on a hi-res row, and in the queue.
+  Not checked: a phone; landscape.
 
 ## Follow-up — deleting songs (2026-12-16)
 

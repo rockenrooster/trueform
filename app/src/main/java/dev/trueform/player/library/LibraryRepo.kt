@@ -249,6 +249,10 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
     fun thumbsUpFlow(trackId: Long): Flow<Boolean> =
         watch(Db.Group.TRACKS) { (db.long("SELECT thumbs_up_at FROM tracks WHERE id = ?", trackId) ?: 0L) > 0 }
 
+    /** The songs with a thumbs up, for the queue (its tracks are cached; the library lists re-read theirs). */
+    fun thumbsUpIdsFlow(): Flow<Set<Long>> =
+        watch(Db.Group.TRACKS) { db.query("SELECT id FROM tracks WHERE thumbs_up_at > 0") { it.getLong(0) }.toSet() }
+
     /** A toggle in SQL: two quick taps cancel out in whatever order their writes run. */
     fun toggleThumbsUp(trackId: Long) {
         db.writableDatabase.execSQL("UPDATE tracks SET thumbs_up_at = CASE WHEN thumbs_up_at > 0 THEN 0 ELSE ? END WHERE id = ?",

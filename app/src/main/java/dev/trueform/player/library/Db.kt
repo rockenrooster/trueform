@@ -118,7 +118,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, VERSI
         const val TRACK_COLUMNS = "id, path, folder_id, file_name, title, artist, album, album_artist, genre, year, " +
             "track_no, disc_no, duration_ms, sample_rate, bits, channels, codec, container, bitrate, exact_frames, " +
             "rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak, art_hash, meta_state, available, date_added, " +
-            "play_count, last_played"
+            "play_count, last_played, thumbs_up_at"
 
         fun track(c: Cursor) = Track(
             id = c.getLong(0), path = c.getString(1), folderId = c.getLong(2), fileName = c.getString(3),
@@ -130,7 +130,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, VERSI
             rgTrackGain = c.floatOrNull(20), rgTrackPeak = c.floatOrNull(21), rgAlbumGain = c.floatOrNull(22),
             rgAlbumPeak = c.floatOrNull(23), artHash = if (c.isNull(24)) null else c.getString(24),
             metaState = c.getInt(25), available = c.getInt(26) != 0, dateAdded = c.getLong(27),
-            playCount = c.getInt(28), lastPlayed = c.getLong(29),
+            playCount = c.getInt(28), lastPlayed = c.getLong(29), thumbsUp = c.getLong(30) > 0,
         )
 
         const val FOLDER_COLUMNS = "id, path, parent_id, name, depth, tracks_direct, tracks_total, duration_total, " +

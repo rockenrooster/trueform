@@ -35,6 +35,7 @@ data class Track(
     val dateAdded: Long,
     val playCount: Int,
     val lastPlayed: Long,
+    val thumbsUp: Boolean,
 ) {
     val baseName: String get() = fileName.substringBeforeLast('.')
     val displayTitle: String get() = title.ifBlank { baseName }

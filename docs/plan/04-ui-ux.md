@@ -200,7 +200,8 @@ is its own progress bar. Tap or swipe up: expand. Swipe sideways: next or previo
   dot after them glows `limit` while the limiter is reducing gain.
 - Thumbs up (the owner asked for it on 2026-12-15): beside the title, an outline that fills in `accent` once given.
   Playlists › Thumbs up lists every one, newest first. Kept in `tracks.thumbs_up_at`, so a file that is moved or
-  re-tagged keeps it (the scanner keeps its row).
+  re-tagged keeps it (the scanner keeps its row). Song rows and the queue mark a song that has one with a small filled
+  thumb in `accent` at the row's end (the owner, 2026-12-16): a mark only; it is given and taken back in the player.
 - Transport: shuffle and repeat show their logical state (`accent` when on; repeat-one shows a "1").
 - Bottom row: Equalizer (shows the preset name under the icon when on), Lyrics (`accent` while shown; dimmed and
   inactive when the file has none), Queue, Sleep timer (shows remaining minutes when armed), More (add to playlist, go

@@ -392,6 +392,7 @@ private fun QueueSheet(ui: PlayerUi, actions: UiActions) {
     val g = LocalGraph.current
     val c = Tf.colors
     val q by g.queue.state.collectAsState()
+    val ups by remember { g.library.thumbsUpIdsFlow() }.collectAsState(emptySet())
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (q.index - 1).coerceAtLeast(0))
     val rowPx = with(LocalDensity.current) { 60.dp.toPx() }
     var dragIndex by remember { mutableIntStateOf(-1) }
@@ -415,7 +416,7 @@ private fun QueueSheet(ui: PlayerUi, actions: UiActions) {
                 val dragging = i == dragIndex
                 QueueRow(
                     title = t?.displayTitle ?: "…", subtitle = t?.displayArtist ?: "", trackId = e.trackId, current = i == q.index,
-                    past = i < q.index, modifier = Modifier.zIndex(if (dragging) 1f else 0f)
+                    past = i < q.index, thumbsUp = e.trackId in ups, modifier = Modifier.zIndex(if (dragging) 1f else 0f)
                         .offset { IntOffset(0, if (dragging) dragOffset.roundToInt() else 0) }
                         .background(if (dragging) c.surface2 else androidx.compose.ui.graphics.Color.Transparent),
                     onRemove = { g.queue.remove(e.id) },
@@ -453,7 +454,7 @@ private fun QueueSheet(ui: PlayerUi, actions: UiActions) {
 }
 
 @Composable
-private fun QueueRow(title: String, subtitle: String, trackId: Long, current: Boolean, past: Boolean, modifier: Modifier,
+private fun QueueRow(title: String, subtitle: String, trackId: Long, current: Boolean, past: Boolean, thumbsUp: Boolean, modifier: Modifier,
                      onRemove: () -> Unit, handle: Modifier, onClick: () -> Unit) {
     val c = Tf.colors
     val scope = rememberCoroutineScope()
@@ -469,6 +470,7 @@ private fun QueueRow(title: String, subtitle: String, trackId: Long, current: Bo
                 T(title, Tf.type.rowTitle.copy(fontSize = 15.sp), when { current -> c.accent; past -> c.textTertiary; else -> c.text })
                 T(subtitle, Tf.type.caption, c.textSecondary)
             }
+            if (thumbsUp) Icon(TfIcons.ThumbUpFilled, "Thumbs up", Modifier.size(16.dp), tint = c.accent)
             Box(handle.size(48.dp), contentAlignment = Alignment.Center) { Icon(TfIcons.Drag, "Drag to reorder", tint = c.textTertiary) }
         }
     }

@@ -306,6 +306,8 @@ fun TrackRow(t: Track, current: Boolean, ui: PlayerUi, showNumber: Boolean = fal
         trailing = {
             if (current) PlayingBars(ui.isPlaying)
             t.rowPill?.let { FormatPill(it) }
+            // a mark only, at the row's end so the marks line up (given in the player)
+            if (t.thumbsUp) Icon(TfIcons.ThumbUpFilled, "Thumbs up", Modifier.size(16.dp), tint = c.accent)
         },
         onLongClick = onLongClick,
         onClick = onClick,
