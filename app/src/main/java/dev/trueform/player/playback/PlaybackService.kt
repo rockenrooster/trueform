@@ -29,9 +29,12 @@ import dev.trueform.player.library.Track
 import dev.trueform.player.settings.NotificationButtons
 import dev.trueform.player.settings.S
 import dev.trueform.player.ui.components.plural
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The media session and its library tree (docs/plan/02-playback-engine.md T6, 08-bluetooth-system.md T1-T2). The
@@ -136,35 +139,42 @@ class PlaybackService : MediaLibraryService() {
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
 
+        // The library is read on g.io (or with withContext where the queue, main thread only, follows): Android Auto and
+        // Bluetooth browsing read it on the main thread, Albums and Artists made from the whole library each time.
+
         override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo,
-                                          isForPlayback: Boolean): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                                          isForPlayback: Boolean): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = g.main.future {
             val p = g.corePlayer
-            if (p.mediaItemCount == 0) g.queue.restore()
-            if (p.mediaItemCount == 0) return Futures.immediateFailedFuture(UnsupportedOperationException("nothing to resume"))
-            val items = (0 until p.mediaItemCount).map { p.getMediaItemAt(it) }
-            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, p.currentMediaItemIndex, p.currentPosition))
+            if (p.mediaItemCount == 0) {
+                val saved = withContext(Dispatchers.IO) { g.queue.readSaved() }
+                if (p.mediaItemCount == 0) g.queue.restore(saved)   // unless something started meanwhile
+            }
+            if (p.mediaItemCount == 0) throw UnsupportedOperationException("nothing to resume")
+            MediaSession.MediaItemsWithStartPosition((0 until p.mediaItemCount).map { p.getMediaItemAt(it) }, p.currentMediaItemIndex, p.currentPosition)
         }
 
         override fun onSetMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo,
                                      mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long):
             ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            val first = mediaItems.getOrNull(if (startIndex >= 0) startIndex else 0)
-            val resolved = first?.let { tree.resolvePlay(it.mediaId) }
-            if (resolved != null) {
-                val (ids, index, source) = resolved
+            val mediaId = mediaItems.getOrNull(if (startIndex >= 0) startIndex else 0)?.mediaId
+            if (mediaId == null || LibraryTree.trackIdOf(mediaId) == null)
+                return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            return g.main.future {
+                val (ids, index, source) = withContext(Dispatchers.IO) { tree.resolvePlay(mediaId) } ?: throw IllegalArgumentException(mediaId)
                 g.queue.play(ids, index, source, playWhenReady = false)
                 val p = g.corePlayer
-                val items = (0 until p.mediaItemCount).map { p.getMediaItemAt(it) }
-                return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, p.currentMediaItemIndex, 0))
+                MediaSession.MediaItemsWithStartPosition((0 until p.mediaItemCount).map { p.getMediaItemAt(it) }, p.currentMediaItemIndex, 0)
             }
-            return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
         }
 
         override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo,
-                                     mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
-            val ids = mediaItems.flatMap { tree.resolvePlay(it.mediaId)?.first?.let { l -> listOfNotNull(l.getOrNull(tree.indexIn(it.mediaId, l))) } ?: emptyList() }
-            if (ids.isNotEmpty()) g.queue.append(ids)
-            return Futures.immediateFuture(mutableListOf())
+                                     mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> = g.main.future {
+            val ids = mediaItems.mapNotNull { LibraryTree.trackIdOf(it.mediaId) }
+            if (ids.isNotEmpty()) {
+                val known = withContext(Dispatchers.IO) { g.library.tracks(ids) }
+                ids.filter { it in known }.let { if (it.isNotEmpty()) g.queue.append(it) }
+            }
+            mutableListOf<MediaItem>()
         }
 
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo,
@@ -172,38 +182,36 @@ class PlaybackService : MediaLibraryService() {
             Futures.immediateFuture(LibraryResult.ofItem(tree.node(LibraryTree.ROOT, "TrueForm"), params))
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo,
-                               mediaId: String): ListenableFuture<LibraryResult<MediaItem>> {
-            val item = tree.item(mediaId) ?: return Futures.immediateFuture(LibraryResult.ofError(SessionResult.RESULT_ERROR_BAD_VALUE))
-            return Futures.immediateFuture(LibraryResult.ofItem(item, null))
+                               mediaId: String): ListenableFuture<LibraryResult<MediaItem>> = g.io.future {
+            tree.item(mediaId)?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(SessionResult.RESULT_ERROR_BAD_VALUE)
         }
 
         override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String,
                                    page: Int, pageSize: Int, params: LibraryParams?):
-            ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-            val all = tree.children(parentId)
-            val from = (page * pageSize).coerceAtMost(all.size)
-            val to = (from + pageSize).coerceAtMost(all.size)
-            return Futures.immediateFuture(LibraryResult.ofItemList(all.subList(from, to), params))
+            ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = g.io.future {
+            LibraryResult.ofItemList(tree.children(parentId).page(page, pageSize), params)
         }
 
         override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String,
-                              params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
-            val n = g.library.search(query).tracks.size
+                              params: LibraryParams?): ListenableFuture<LibraryResult<Void>> = g.main.future {
+            val n = withContext(Dispatchers.IO) { g.library.searchTracks(query).size }
             session.notifySearchResultChanged(browser, query, n, params)
-            return Futures.immediateFuture(LibraryResult.ofVoid())
+            LibraryResult.ofVoid()
         }
 
         override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String,
                                        page: Int, pageSize: Int, params: LibraryParams?):
-            ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-            val tracks = g.library.search(query).tracks
-            val ids = tracks.map { it.id }
-            val all = tracks.map { tree.trackItem(it, "search:" + LibraryTree.enc(query)) }
-            val from = (page * pageSize).coerceAtMost(all.size)
-            val to = (from + pageSize).coerceAtMost(all.size)
-            tree.rememberSearch(query, ids)
-            return Futures.immediateFuture(LibraryResult.ofItemList(all.subList(from, to), params))
+            ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = g.io.future {
+            val tracks = g.library.searchTracks(query)
+            tree.rememberSearch(query, tracks.map { it.id })
+            LibraryResult.ofItemList(tracks.map { tree.trackItem(it, "search:" + LibraryTree.enc(query)) }.page(page, pageSize), params)
         }
+    }
+
+    /** One page of a list; Long arithmetic, as a page size may be Int.MAX_VALUE ("all of it"). */
+    private fun <T> List<T>.page(page: Int, pageSize: Int): List<T> {
+        val from = (page.toLong() * pageSize).coerceIn(0, size.toLong()).toInt()
+        return subList(from, (from.toLong() + pageSize).coerceIn(from.toLong(), size.toLong()).toInt())
     }
 
     private val tree by lazy { LibraryTree(this, g.library) }
@@ -220,7 +228,7 @@ class PlaybackService : MediaLibraryService() {
  * their context ("track:<id>@folder:<fid>") so "play this" means "play this list from here".
  */
 class LibraryTree(private val context: android.content.Context, private val library: LibraryRepo) {
-    private val searches = HashMap<String, List<Long>>()
+    private val searches = java.util.concurrent.ConcurrentHashMap<String, List<Long>>()   // written and read on g.io
 
     fun rememberSearch(q: String, ids: List<Long>) { searches[enc(q)] = ids }
 
@@ -234,8 +242,7 @@ class LibraryTree(private val context: android.content.Context, private val libr
 
     fun item(id: String): MediaItem? = when {
         id == ROOT -> node(ROOT, "TrueForm")
-        id.startsWith("track:") -> id.substringAfter("track:").substringBefore("@").toLongOrNull()?.let { library.track(it) }
-            ?.let { trackItem(it, id.substringAfter("@", "")) }
+        id.startsWith("track:") -> trackIdOf(id)?.let { library.track(it) }?.let { trackItem(it, id.substringAfter("@", "")) }
         else -> children(ROOT).firstOrNull { it.mediaId == id } ?: node(id, id)
     }
 
@@ -276,8 +283,7 @@ class LibraryTree(private val context: android.content.Context, private val libr
 
     /** A track id with context → (the context's track ids, the track's index, the queue source). */
     fun resolvePlay(mediaId: String): Triple<List<Long>, Int, QueueSource?>? {
-        if (!mediaId.startsWith("track:")) return null
-        val tid = mediaId.substringAfter("track:").substringBefore("@").toLongOrNull() ?: return null
+        val tid = trackIdOf(mediaId) ?: return null
         val ctx = mediaId.substringAfter("@", "")
         val (ids, source) = when {
             ctx.startsWith("folder:") -> {
@@ -295,10 +301,11 @@ class LibraryTree(private val context: android.content.Context, private val libr
         return Triple(list, list.indexOf(tid).coerceAtLeast(0), source)
     }
 
-    fun indexIn(mediaId: String, ids: List<Long>): Int =
-        ids.indexOf(mediaId.substringAfter("track:").substringBefore("@").toLongOrNull() ?: -1L)
-
     companion object {
+        /** The track of a browse id ("track:<id>@<context>"); null for anything else. */
+        fun trackIdOf(mediaId: String): Long? =
+            if (mediaId.startsWith("track:")) mediaId.substringAfter("track:").substringBefore("@").toLongOrNull() else null
+
         const val ROOT = "root"
         const val FOLDERS = "folders"
         const val ALBUMS = "albums"

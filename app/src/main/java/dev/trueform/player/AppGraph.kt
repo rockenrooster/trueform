@@ -22,6 +22,7 @@ import dev.trueform.player.library.Artwork
 import dev.trueform.player.library.Db
 import dev.trueform.player.library.LibraryRepo
 import dev.trueform.player.library.Scanner
+import dev.trueform.player.library.Track
 import dev.trueform.player.playback.DspAudioSink
 import dev.trueform.player.playback.PlaybackService
 import dev.trueform.player.playback.PlayerFactory
@@ -37,6 +38,7 @@ import dev.trueform.player.system.OutputRoutes
 import dev.trueform.player.system.SleepTimer
 import dev.trueform.player.waveform.WaveformRepo
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
@@ -90,11 +92,9 @@ class AppGraph(val app: Application) {
     }
 
     // Start-up disk work off the main thread, so creating the player finds it done (StrictMode measured ~0.5 s of
-    // main-thread reads on the Moto: the Play services check, the database, the saved queue).
+    // main-thread reads on the Moto: the Play services check, the database, the saved queue and its tracks).
     private val castAvailable = io.async { CastManager.available(app) }
-    init {
-        io.launch { db.writableDatabase; resume.load() }
-    }
+    private var savedQueue: Deferred<Pair<ResumeStore.Saved, Map<Long, Track>>?>? = io.async { db.writableDatabase; queue.readSaved() }
 
     /** Chromecast, where Google Play services exists (docs/plan/07-chromecast.md T1); null elsewhere, nothing touched. */
     val cast: CastManager? by lazy { if (kotlinx.coroutines.runBlocking { castAvailable.await() }) CastManager(this) else null }
@@ -106,7 +106,9 @@ class AppGraph(val app: Application) {
         val p = c?.build(exoPlayer) ?: exoPlayer
         queue.attach(p)
         if (c != null) queue.ahead = { if (c.isRemote) CastManager.REMOTE_AHEAD else WindowPlanner.AHEAD }
-        queue.restore(load = c?.isRemote != true)   // a receiver already playing keeps its queue
+        val saved = savedQueue?.let { kotlinx.coroutines.runBlocking { it.await() } }
+        savedQueue = null   // its tracks are the queue's now
+        queue.restore(saved, load = c?.isRemote != true)   // a receiver already playing keeps its queue
         watchPlayerSettings()
         p
     }

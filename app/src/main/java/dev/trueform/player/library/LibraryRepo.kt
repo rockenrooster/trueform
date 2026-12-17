@@ -83,36 +83,36 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
 
     /** Track ids in library order: the folder's own tracks, then its subfolders depth-first. */
     fun tracksUnder(folderId: Long, recursive: Boolean): List<Long> {
-        val out = ArrayList<Long>()
-        fun visit(id: Long) {
-            val c = children(id)
-            c.tracks.mapTo(out) { it.id }
-            if (recursive) c.folders.forEach { visit(it.id) }
-        }
-        visit(folderId)
-        return out
+        if (!recursive) return folderTrackSort(db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE folder_id = ?", folderId, map = Db::track)).map { it.id }
+        val f = folder(folderId) ?: return emptyList()
+        return inLibraryOrder(f.dfsOrder.toLong(), subtreeEnd(f) ?: Long.MAX_VALUE)
     }
+
+    /** Where [f]'s subtree ends in library order: the next folder no deeper than it; null at the end of the library. */
+    private fun subtreeEnd(f: Folder): Long? =
+        db.long("SELECT MIN(dfs_order) FROM folders WHERE dfs_order > ? AND depth <= ?", f.dfsOrder, f.depth)
+
+    /**
+     * The tracks of the folders from library position [from] until [until], in library order: one query, where a folder
+     * at a time took three per folder (a whole music folder, recursively, is thousands of folders).
+     */
+    private fun inLibraryOrder(from: Long, until: Long): List<Long> =
+        db.query("SELECT $TRACK_COLUMNS_T, f.dfs_order FROM tracks t JOIN folders f ON f.id = t.folder_id " +
+            "WHERE f.dfs_order >= ? AND f.dfs_order < ? ORDER BY f.dfs_order", from, until) { Db.track(it) to it.getLong(it.columnCount - 1) }
+            .groupBy({ it.second }, { it.first }).values.flatMap { folderTrackSort(it) }.map { it.id }
 
     /**
      * The next folder in library order that has tracks of its own, after [folder] (after its whole subtree when the
      * queue took it [recursive]ly), or null at the end of the library.
      */
     fun nextFolderAfter(folder: Folder, recursive: Boolean): Folder? {
-        val from = if (recursive) {
-            db.long("SELECT MIN(dfs_order) FROM folders WHERE dfs_order > ? AND depth <= ?", folder.dfsOrder, folder.depth)
-                ?: return null
-        } else folder.dfsOrder + 1L
+        val from = if (recursive) subtreeEnd(folder) ?: return null else folder.dfsOrder + 1L
         return db.query("SELECT ${Db.FOLDER_COLUMNS} FROM folders WHERE dfs_order >= ? AND tracks_direct > 0 ORDER BY dfs_order LIMIT 1",
             from, map = Db::folder).firstOrNull()
     }
 
     /** Every track in library order (folders depth-first, each folder's tracks in the folder sort). */
-    fun libraryOrder(): List<Long> {
-        val folders = db.query("SELECT id FROM folders WHERE tracks_direct > 0 ORDER BY dfs_order") { it.getLong(0) }
-        val out = ArrayList<Long>()
-        for (f in folders) folderTrackSort(db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE folder_id = ?", f, map = Db::track)).mapTo(out) { it.id }
-        return out
-    }
+    fun libraryOrder(): List<Long> = inLibraryOrder(0, Long.MAX_VALUE)
 
     // --- albums, artists, songs ------------------------------------------------------------------------------------
 
@@ -173,14 +173,21 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
     fun search(text: String, limit: Int = 50): SearchResult {
         val q = text.trim()
         if (q.isEmpty()) return SearchResult(emptyList(), emptyList(), emptyList(), emptyList())
-        val like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        val tracks = db.query("""SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE title LIKE ?1 ESCAPE '\' OR artist LIKE ?1 ESCAPE '\'
-            OR album LIKE ?1 ESCAPE '\' OR file_name LIKE ?1 ESCAPE '\' LIMIT $limit""", like, map = Db::track)
+        val tracks = searchTracks(q, limit)
         val ql = q.lowercase()
         val albums = albums().filter { it.title.lowercase().contains(ql) || it.artist.lowercase().contains(ql) }.take(limit)
         val artists = artists().filter { it.name.lowercase().contains(ql) }.take(limit)
-        val folders = db.query("SELECT ${Db.FOLDER_COLUMNS} FROM folders WHERE name LIKE ? ESCAPE '\\' AND tracks_total > 0 LIMIT $limit", like, map = Db::folder)
+        val folders = db.query("SELECT ${Db.FOLDER_COLUMNS} FROM folders WHERE name LIKE ? ESCAPE '\\' AND tracks_total > 0 LIMIT $limit",
+            "%${like(q)}%", map = Db::folder)
         return SearchResult(tracks, albums, artists, folders)
+    }
+
+    /** The songs of [search] alone (Bluetooth and Android Auto search): no albums and artists made from the whole library. */
+    fun searchTracks(text: String, limit: Int = 50): List<Track> {
+        val q = text.trim()
+        if (q.isEmpty()) return emptyList()
+        return db.query("""SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE title LIKE ?1 ESCAPE '\' OR artist LIKE ?1 ESCAPE '\'
+            OR album LIKE ?1 ESCAPE '\' OR file_name LIKE ?1 ESCAPE '\' LIMIT $limit""", "%${like(q)}%", map = Db::track)
     }
 
     // --- playback info ---------------------------------------------------------------------------------------------
@@ -278,6 +285,9 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
     fun isIncluded(path: String, roots: List<Root> = scanRoots()): Boolean = included(path, roots)
 
     companion object {
+        /** [Db.TRACK_COLUMNS] for a query joining tracks (as t) with folders, whose columns share some of their names. */
+        private val TRACK_COLUMNS_T = Db.TRACK_COLUMNS.split(", ").joinToString { "t.$it" }
+
         /** Longest matching prefix among the roots decides (docs/plan/03-library-scanner.md T1). */
         fun included(path: String, roots: List<Root>): Boolean {
             var best: Root? = null

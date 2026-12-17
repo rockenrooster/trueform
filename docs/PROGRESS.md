@@ -881,3 +881,40 @@ Left open (found, not changed; each needs a decision or a measurement first):
 - Restoring a large saved queue reads its tracks on the main thread at start (`QueueController.restore`).
 - `WaveformRepo` keeps a flow per track ever shown for the process's life; `presets.json` is written without a
   temporary file; "Reset all settings" asks for no confirmation.
+
+## Follow-up — the review's open items (2026-12-17)
+
+The owner asked for the five items left open above. Fixed:
+- The media session's library callbacks answer with futures: reads on `g.io`, and where the queue follows (play, add,
+  resume, the search count sent to the browser) on the main thread with the read in `withContext(IO)`. Search there
+  reads the songs only (`searchTracks`), not albums and artists made from the whole library twice per search. A page
+  is cut with Long arithmetic (a page size of `Int.MAX_VALUE` after page 0 overflowed into a crash). "Add to queue"
+  adds the songs that exist; it read the song's whole folder, album or artist only to find the song in it.
+- "Ignore tracks shorter than": the files it leaves out go to a new table, `short_files` (database version 3, a
+  migration), with their size, date and length; the walk skips them while they are unchanged and still too short, so
+  a scan no longer reads them again and reports them as new (nor the first time). Lowering the setting brings them
+  back at the next scan.
+- `tracksUnder(recursive)` and `libraryOrder` read the tracks in one query over the folders' `dfs_order` (a subtree is
+  a run of it, as `nextFolderAfter` already used), where they ran three queries, or one, per folder.
+- The saved queue's tracks are read on `g.io` from the start of the process; the player's creation takes the result
+  (waiting for it if it is not done, as for the Cast check) and drops it.
+- `WaveformRepo` keeps the flows of the last 64 tracks asked for, never one with a collector; a track's flow made again
+  gets its waveform from the cache. `presets.json` (and `eq.json`) is written to a temporary file and renamed, one
+  write at a time; "Reset all settings" asks first, saying what is kept.
+- Debug commands for these checks: `browse` (a real `MediaBrowser`: `--es id`, `--es search`, `--es play`, `--es add`)
+  and `check_order` (the one-query orders against a walk of `children()`, for every folder).
+- Checked on an emulator (a temporary AVD like `Trueform_API35`, port 5650, debug build, the demo library and a 5 s
+  WAV): with "Ignore tracks shorter than" at 10 s the first scan reported 21 new of 22 files, the next scans no new
+  file; at 0 the WAV came back, at 10 it left again and stayed out of later quick scans and a full one. `check_order`:
+  11 folders, none different, library order the same, in all three folder sorts. Browsing the root, Folders, a folder,
+  Albums, Artists, Playlists, Recently added, a search, and play / add through the browser: right items, queue as
+  asked; a missing song was not added; a malformed id (`track:5@folder:abc`) failed that request only (it threw on the
+  main thread before). StrictMode (main-thread reads, debug build) showed none from the session's callbacks or the
+  queue's restore; the ones left are older (the native library's load, settings, `scan_roots` in
+  `MainActivity.onCreate`). A 20,000-entry queue at index 5, 30 s, survived `die`: same entry and position, paused.
+  Reset all settings: Back left `folder_sort` set; Reset removed it, kept `_noisy_pause_at`, showed its snackbar.
+  A preset saved from the equalizer: `presets.json` written, no temporary file left. Waveform shown after skips. No
+  crash or ANR. JVM tests: 62 passed.
+- Not checked: a phone (no timings: the gain on the main thread is reasoned, not measured), Android Auto or a car's
+  Bluetooth browser themselves (the `MediaBrowser` takes the same session path), an upgrade from version 2 of the
+  database on a device (the migration is one `CREATE TABLE`; the emulator started empty).

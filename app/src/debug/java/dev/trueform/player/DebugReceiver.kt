@@ -4,15 +4,20 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import dev.trueform.player.audio.PcmEncoding
 import dev.trueform.player.dsp.DspChain
 import dev.trueform.player.library.LibraryRepo
+import dev.trueform.player.playback.LibraryTree
+import dev.trueform.player.playback.PlaybackService
 import dev.trueform.player.playback.QueueController
 import dev.trueform.player.playback.QueueSource
 import dev.trueform.player.playback.Repeat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -76,6 +81,39 @@ class DebugReceiver : BroadcastReceiver() {
                     else listOfNotNull(g.library.trackByPath(path)?.id) to QueueSource.Mixed
                 }
                 if (ids.isEmpty()) Log.w(TAG, "nothing in the library at $path") else g.queue.play(ids, 0, source)
+            }
+            // Bluetooth and Android Auto, through a real MediaBrowser: --es id <node> (the root's children when none),
+            // --es search <text>, --es play <id> or --es add <id> ("track:<id>@<context>"); logs the items and the time
+            "browse" -> {
+                val token = androidx.media3.session.SessionToken(g.app, android.content.ComponentName(g.app, PlaybackService::class.java))
+                val b = androidx.media3.session.MediaBrowser.Builder(g.app, token).buildAsync().await()
+                try {
+                    val t0 = System.nanoTime()
+                    val search = i.getStringExtra("search")
+                    val play = i.getStringExtra("play")
+                    val add = i.getStringExtra("add")
+                    val items = when {
+                        search != null -> { b.search(search, null).await(); b.getSearchResult(search, 0, 500, null).await().value.orEmpty() }
+                        play != null -> { b.setMediaItem(MediaItem.Builder().setMediaId(play).build()); delay(1500); emptyList() }
+                        add != null -> { b.addMediaItem(MediaItem.Builder().setMediaId(add).build()); delay(1500); emptyList() }
+                        else -> b.getChildren(i.getStringExtra("id") ?: LibraryTree.ROOT, 0, 500, null).await().value.orEmpty()
+                    }
+                    Log.i(TAG, "browse: ${items.size} items in ${(System.nanoTime() - t0) / 1_000_000} ms: " +
+                        items.take(12).joinToString { "${it.mediaId} ${it.mediaMetadata.title}" })
+                } finally {
+                    b.release()
+                }
+            }
+            // tracksUnder and libraryOrder (one query) against a walk of children(), the way they were made before
+            "check_order" -> withContext(Dispatchers.IO) {
+                fun walk(id: Long): List<Long> = g.library.children(id).let { c -> c.tracks.map { it.id } + c.folders.flatMap { walk(it.id) } }
+                val folders = g.db.query("SELECT id FROM folders") { it.getLong(0) }
+                val bad = folders.filter {
+                    g.library.tracksUnder(it, true) != walk(it) || g.library.tracksUnder(it, false) != g.library.children(it).tracks.map { t -> t.id }
+                }
+                val library = g.library.roots().flatMap { walk(it.id) }
+                Log.i(TAG, "check_order: ${folders.size} folders, ${bad.size} differ ${bad.take(5)}; library order of ${library.size} " +
+                    if (library == g.library.libraryOrder()) "same" else "DIFFERS")
             }
             "play" -> { g.controller(); if (p.playbackState == Player.STATE_IDLE) p.prepare(); p.play() }   // a restored queue starts idle
             "pause" -> p.pause()

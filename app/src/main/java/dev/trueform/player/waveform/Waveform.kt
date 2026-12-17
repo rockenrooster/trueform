@@ -194,7 +194,11 @@ object WaveformAnalyzer {
 class WaveformRepo(private val db: Db, private val library: LibraryRepo, private val scope: CoroutineScope,
                    private val onExactFrames: (String) -> Unit) {
     private val cache = LruCache<Long, WaveformData>(64)
-    private val flows = HashMap<Long, MutableStateFlow<WaveformData?>>()
+    /** The last 64 tracks asked for, as the cache (one per track ever shown held every waveform until the app closed). */
+    private val flows = object : LinkedHashMap<Long, MutableStateFlow<WaveformData?>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, MutableStateFlow<WaveformData?>>) =
+            size > 64 && eldest.value.subscriptionCount.value == 0   // never one on screen
+    }
     @OptIn(ExperimentalCoroutinesApi::class)
     private val worker = Dispatchers.IO.limitedParallelism(1)
     private val pending = ArrayDeque<Long>()
@@ -253,7 +257,8 @@ class WaveformRepo(private val db: Db, private val library: LibraryRepo, private
     }
 
     private suspend fun analyzeIfMissing(id: Long) {
-        if (cache.get(id) != null || load(id)?.also { cache.put(id, it); flowOf(id).value = it } != null) return
+        // to the flow from the cache too: a flow made again after it was dropped would wait for nothing
+        (cache.get(id) ?: load(id)?.also { cache.put(id, it) })?.let { flowOf(id).value = it; return }
         val t = library.track(id) ?: return
         val t0 = System.currentTimeMillis()
         val flow = flowOf(id)

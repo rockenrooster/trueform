@@ -103,7 +103,9 @@ Single entry point `Scanner.request(reason, full = false)`; requests are debounc
 1. For each track with `metaState = 0`: crash-guard breadcrumb (see `01-native-decoder.md` T4; one breadcrumb file
    per probe worker), `Native.probe`, parse, update the row to `metaState = 1`, or `2` on failure. Title falls back
    to the file name, artist and album to empty.
-2. Optional filter "Ignore tracks shorter than N seconds" (default 0 = off) deletes rows after probing.
+2. Optional filter "Ignore tracks shorter than N seconds" (default 0 = off) deletes rows after probing and keeps
+   the files in `short_files` (path, size, mtime, duration): phase A skips them while they are unchanged and still too
+   short, and reads them again when they change or the setting goes down (database version 3).
 3. Progress as `StateFlow<ScanProgress>(phase, found, probed, toProbe)`.
 
 Triggers: first grant; app start if the setting "Scan on start" is on (default on); a `ContentObserver` on

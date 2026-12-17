@@ -79,12 +79,15 @@ class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, VERSI
         db.execSQL("""CREATE TABLE playlist_entries(playlist_id INTEGER NOT NULL, position INTEGER NOT NULL,
             track_id INTEGER, path TEXT NOT NULL, PRIMARY KEY(playlist_id, position))""")
         db.execSQL("CREATE TABLE waveforms(track_id INTEGER PRIMARY KEY, version INTEGER NOT NULL, data BLOB NOT NULL)")
+        db.execSQL(SHORT_FILES)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // Released builds hold playlists, play counts and thumbs up: one migration per version, never a rebuild.
         // 2: thumbs up (when it was given, 0 for none).
         if (oldVersion < 2) db.execSQL("ALTER TABLE tracks ADD COLUMN thumbs_up_at INTEGER NOT NULL DEFAULT 0")
+        // 3: files left out as too short, so a scan does not read them again.
+        if (oldVersion < 3) db.execSQL(SHORT_FILES)
     }
 
     inline fun <T> tx(block: SQLiteDatabase.() -> T): T {
@@ -113,7 +116,11 @@ class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, VERSI
         }
 
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
+
+        /** Files left out by "Ignore tracks shorter than", as they were when read: the scanner skips them while unchanged. */
+        private const val SHORT_FILES = "CREATE TABLE short_files(path TEXT PRIMARY KEY, size INTEGER NOT NULL, " +
+            "mtime INTEGER NOT NULL, duration_ms INTEGER NOT NULL)"
 
         const val TRACK_COLUMNS = "id, path, folder_id, file_name, title, artist, album, album_artist, genre, year, " +
             "track_no, disc_no, duration_ms, sample_rate, bits, channels, codec, container, bitrate, exact_frames, " +

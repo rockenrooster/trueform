@@ -186,11 +186,17 @@ class QueueController(
         return true
     }
 
-    /** The last session's queue, paused at its position, without preparing (the first play prepares). */
-    fun restore(load: Boolean = true) {
-        val saved = resume.load() ?: return
+    /**
+     * The saved queue and its tracks: the disk and the database, so off the main thread (AppGraph reads it at start-up;
+     * a long queue's tracks held the main thread while the player was created).
+     */
+    fun readSaved(): Pair<ResumeStore.Saved, Map<Long, Track>>? =
+        resume.load()?.let { it to library.tracks(it.state.entries.map { e -> e.trackId }) }
+
+    /** The last session's queue ([readSaved]), paused at its position, without preparing (the first play prepares). */
+    fun restore(read: Pair<ResumeStore.Saved, Map<Long, Track>>?, load: Boolean = true) {
+        val (saved, known) = read ?: return
         nextEntryId = saved.nextEntryId
-        val known = library.tracks(saved.state.entries.map { it.trackId })
         val entries = saved.state.entries.filter { it.trackId in known }
         if (entries.isEmpty()) return
         val cur = saved.state.current

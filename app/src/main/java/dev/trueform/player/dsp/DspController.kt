@@ -224,7 +224,7 @@ class DspController(context: Context, private val settings: Settings, private va
         return o.keys().asSequence().filter { it != "default" }.map { it to (o.optJSONObject(it)?.optString("label") ?: it) }.toList()
     }
 
-    fun deleteProfile(key: String) {
+    @Synchronized fun deleteProfile(key: String) {   // with saveNow: both rewrite eq.json from what they read
         val o = readProfiles(); o.remove(key); writeProfiles(o)
     }
 
@@ -262,10 +262,13 @@ class DspController(context: Context, private val settings: Settings, private va
     }.getOrDefault(EqState())
 
     private fun readProfiles(): JSONObject = runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
-    private fun writeProfiles(o: JSONObject) {
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(o.toString())
-        tmp.renameTo(file)
+    private fun writeProfiles(o: JSONObject) = writeWhole(file, o.toString())
+
+    /** A new file in place of [f] in one step: the app killed halfway left a cut file, and its curves or presets lost. */
+    private fun writeWhole(f: File, text: String) {
+        val tmp = File(f.path + ".tmp")
+        tmp.writeText(text)
+        tmp.renameTo(f)
     }
 
     private fun saveSoon() {
@@ -286,7 +289,8 @@ class DspController(context: Context, private val settings: Settings, private va
         (0 until a.length()).map { EqPreset.fromJson(a.getJSONObject(it)) }
     }.getOrDefault(emptyList())
 
+    // one write at a time, each of the list as it is then: two quick changes wrote the file together, or the older last
     private fun savePresets() {
-        scope.launch(Dispatchers.IO) { presetsFile.writeText(exportPresets()) }
+        scope.launch(Dispatchers.IO) { synchronized(presetsFile) { writeWhole(presetsFile, exportPresets()) } }
     }
 }

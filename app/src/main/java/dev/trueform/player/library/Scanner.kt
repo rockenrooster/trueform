@@ -204,6 +204,21 @@ class Scanner(
         fun underReadable(path: String) = readable.any { path.startsWith("$it/") }
         fun underUnreadable(path: String) = unreadable.any { path.startsWith("$it/") }
 
+        // Files left out as too short stay out while unchanged and still too short: every scan read them again and
+        // called them new. The rest of the list is read again (changed, gone, or long enough since the setting went down).
+        val minMs = settings[S.minDurationSec] * 1000L
+        data class Short(val path: String, val size: Long, val mtime: Long, val durationMs: Long)
+        val shorts = db.query("SELECT path, size, mtime, duration_ms FROM short_files") {
+            Short(it.getString(0), it.getLong(1), it.getLong(2), it.getLong(3))
+        }
+        val stale = ArrayList<String>()
+        for (s in shorts) {
+            val f = found[s.path]
+            if (f != null && f.size == s.size && f.mtime == s.mtime && s.durationMs < minMs) found.remove(s.path)
+            else if (!underUnreadable(s.path)) stale += s.path
+        }
+        if (stale.isNotEmpty()) db.tx { for (p in stale) delete("short_files", "path = ?", arrayOf(p)) }
+
         val added = found.values.filter { it.path !in known }
         val changed = found.values.filter { f -> known[f.path]?.let { it.size != f.size || it.mtime != f.mtime } == true }
         val gone = known.values.filter { it.path !in found && !underUnreadable(it.path) && (underReadable(it.path) || !repo.isIncluded(it.path, roots)) }
@@ -264,15 +279,25 @@ class Scanner(
         // edited tag); pictures that did not change find their cache files again by their checksum.
         if (full) db.writableDatabase.execSQL("UPDATE tracks SET art_hash = NULL WHERE available = 1")
         val unreadableFiles = if (pending.isNotEmpty()) probeAll(pending) else 0
-        val minMs = settings[S.minDurationSec] * 1000L
-        if (minMs > 0) db.writableDatabase.delete("tracks", "meta_state = 1 AND duration_ms < ?", arrayOf(minMs.toString()))
+        // too short: out of the library and onto the list the walk skips (not counted as new when first seen either)
+        var newShort = 0
+        if (minMs > 0) {
+            val addedPaths = reallyAdded.mapTo(HashSet()) { it.path }
+            newShort = db.query("SELECT path FROM tracks WHERE meta_state = 1 AND duration_ms < ?", minMs) { it.getString(0) }
+                .count { it in addedPaths }
+            db.tx {
+                execSQL("""INSERT OR REPLACE INTO short_files(path, size, mtime, duration_ms)
+                    SELECT path, size, mtime, duration_ms FROM tracks WHERE meta_state = 1 AND duration_ms < ?""", arrayOf(minMs))
+                delete("tracks", "meta_state = 1 AND duration_ms < ?", arrayOf(minMs.toString()))
+            }
+        }
         rebuildFolders(unreadable)
         db.changed(Db.Group.TRACKS, Db.Group.FOLDERS)
         if (pending.isNotEmpty() || full) onReread?.invoke()
         val t2 = System.currentTimeMillis()
         lastTimings = (t1 - t0) to (t2 - t1)
         Log.i(TAG, "tags: ${pending.size} files in ${t2 - t1} ms")
-        return Summary(full, t2, reallyAdded.size, changed.size, moves.size, reallyGone.size, pending.size, unreadableFiles, unreadable.size)
+        return Summary(full, t2, reallyAdded.size - newShort, changed.size, moves.size, reallyGone.size, pending.size, unreadableFiles, unreadable.size)
     }
 
     private fun walk(dir: File, roots: List<LibraryRepo.Root>, out: HashMap<String, Found>, visited: HashSet<String>) {

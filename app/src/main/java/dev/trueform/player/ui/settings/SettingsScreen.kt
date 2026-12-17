@@ -151,7 +151,9 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
             S.clearArtwork.key -> scope.launch(Dispatchers.IO) { g.artwork.clear() }
             S.exportSettings.key -> exportSettings.launch("trueform-settings.json")
             S.importSettings.key -> importSettings.launch(arrayOf("application/json", "*/*"))
-            S.resetAll.key -> { g.settings.resetAll(); actions.sheet(SheetKind.Message("Settings", "Every setting is back to its default.")) }
+            S.resetAll.key -> actions.sheet(SheetKind.Message("Reset all settings",
+                "Every setting goes back to its default. Your music folders, playlists, equalizer curves and PC pairing are kept.",
+                "Reset") { g.settings.resetAll(); actions.snack("Every setting is back to its default.") })
             S.licenses.key -> actions.sheet(SheetKind.Message("Licenses", LICENSES))
             else -> dev.trueform.player.cast.CastUi.runAction(g, a.key, ctx, actions) || dev.trueform.player.update.UpdateUi.runAction(g, a.key, actions)
                 || dev.trueform.player.system.Logs.runAction(g, a.key, ctx)
