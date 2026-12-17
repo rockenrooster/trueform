@@ -1,7 +1,6 @@
 package dev.trueform.player.ui.sync
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -292,7 +291,7 @@ fun SyncScreen(actions: UiActions) {
                 s.problem == Problem.NO_ACCESS -> Hero(Tone.BAD, TfIcons.Lock, "Allow All files access",
                     "TrueForm needs it to place and update music files, also the copies another app (like Syncthing) made.") {
                     PillButton("Allow", null, primary = true) {
-                        runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}"))) }
+                        dev.trueform.player.ui.onboarding.openAllFilesAccess(ctx)
                     }
                 }
                 s.problem == Problem.UNREACHABLE -> Hero(Tone.BAD, TfIcons.Computer, "Can't reach $server",
@@ -967,7 +966,7 @@ private suspend fun delete(g: AppGraph, k: SheetKind.Delete, alsoPc: Boolean, ac
             (if (k.folder) "${plural(left, "song")} in \"${k.title}\" couldn't be deleted." else "\"${k.title}\" couldn't be deleted.") +
                 if (noAccess) " TrueForm needs All files access to delete music: allow it, then delete again." else " The phone didn't allow it.",
             button = if (noAccess) "Allow All files access" else null, onButton = {
-                runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}"))) }
+                dev.trueform.player.ui.onboarding.openAllFilesAccess(ctx)
             }))
         !k.synced -> actions.snack("Deleted \"${k.title}\"")   // synced ones: sync's snackbar, with Undo
     }

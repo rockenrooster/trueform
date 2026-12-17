@@ -154,14 +154,18 @@ class SleepTimer(private val scope: CoroutineScope, private val player: () -> Pl
     private suspend fun finish() {
         val p = player()
         val start = p.volume
-        if (fade() && p.isPlaying) {
-            for (i in 1..40) { p.volume = start * (1 - i / 40f); delay(250) }
-        } else {
-            val left = endsAt - System.currentTimeMillis()
-            if (left > 0) delay(left)
+        // finally: a timer cancelled or extended during the fade left the volume where the fade was, for good
+        try {
+            if (fade() && p.isPlaying) {
+                for (i in 1..40) { p.volume = start * (1 - i / 40f); delay(250) }
+            } else {
+                val left = endsAt - System.currentTimeMillis()
+                if (left > 0) delay(left)
+            }
+            p.pause()
+        } finally {
+            p.volume = start
         }
-        p.pause()
-        p.volume = start
         _remaining.value = null
         job = null
     }

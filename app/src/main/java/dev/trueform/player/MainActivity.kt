@@ -47,7 +47,9 @@ class MainActivity : ComponentActivity() {
                 if (dd == null && fs == null) d else androidx.compose.ui.unit.Density(dd ?: d.density, fs ?: d.fontScale),
                 content = content)
         }
-        handleOpenWith(intent)
+        // Once: a recreated activity (back from Recents after Android ended the process, a language change) still holds
+        // the intent that opened it, and playing that file again replaced whatever had been queued since.
+        if (savedInstanceState == null) handleOpenWith(intent)
         // The Cast framework has to exist while this activity starts, or it misses the moment to resume a session the
         // last process left running on a receiver (seen on the Moto: the speaker played on, the app never re-attached).
         // It reads our options from the manifest (TfCastOptionsProvider).

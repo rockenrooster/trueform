@@ -124,7 +124,15 @@ class Settings(context: Context) {
         if (s.stored) prefs.edit().remove(s.key).apply()
     }
 
-    fun resetAll() = prefs.edit().clear().apply()
+    /**
+     * Settings only, key by key: clear() also took the private values (the cast key every receiver's links hold, the crash
+     * report already offered), and Android 10 tells no listener about a clear(), so screens kept the old values.
+     */
+    fun resetAll() {
+        val e = prefs.edit()
+        for (k in prefs.all.keys) if (!k.startsWith("_")) e.remove(k)
+        e.apply()
+    }
 
     fun setChoice(s: Choice<*>, v: Any?) {
         if (v is Enum<*>) prefs.edit().putString(s.key, v.name).apply()

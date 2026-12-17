@@ -48,6 +48,9 @@ class PlayerUi(private val g: AppGraph, scope: CoroutineScope) : Player.Listener
         }
     }
 
+    /** The screen is gone (the activity was recreated): the player, which lives on, stops calling this one. */
+    fun release() = p.removeListener(this)
+
     /** Current position in ms; cheap; read it in the draw phase. */
     fun position(): Long {
         val pos = if (isPlaying) anchorPos + (SystemClock.elapsedRealtime() - anchorAt) else anchorPos

@@ -835,3 +835,49 @@ The owner: deleting a song was "bugged and janked". A screen recording on the em
   and its button opens the setting). JVM tests: 62 passed.
 - Not checked: a phone, so no frame times (the sheet's resize and the arming bar were judged on the emulator's
   recording only); synced files (no PC in this run); landscape.
+
+## Follow-up — a review of the whole app (2026-12-16)
+
+The owner asked for a review (performance, compatibility, stability, bugs, UI/UX) and to release what it found with high
+confidence. Fixed:
+- **Android 10 (minSdk 29) crashed twice.** The artwork cache wrote WebP with `CompressFormat.WEBP_LOSSY`, which is API 30
+  (`NoSuchFieldError` as soon as a cover was scaled); Android 10 now uses the old `WEBP`, lossy below quality 100. Settings ›
+  All files access started a page Android 10 does not have (`ActivityNotFoundException`); all three All files access
+  buttons go through `openAllFilesAccess`, which falls back to the app's settings page. Found by lint's `NewApi` and
+  `InlinedApi` checks (lint is not part of the build); the test phones start at Android 11, so no device ran these paths.
+- Sleep timer: cancelled or set again during its 10-second fade, the volume stayed where the fade was for the rest of
+  the session (and the next fade started from there). The volume comes back in a `finally`.
+- A file opened with "Open with TrueForm" played again, replacing the queue, whenever the activity was created again with
+  that intent (back from Recents after Android ended the process, a language change). Only a fresh start handles it.
+- Leaks: the player screen's listener stayed on the player after its activity was gone (one per recreation, each
+  refreshed on every player event); the playback service's shuffle/repeat button collector ran on in the app's scope
+  after the service was destroyed (holding the old service; one more per service start). Both end with their owner;
+  the buttons are set only when shuffle, repeat or the setting change.
+- Every library list re-ran its query on every settings write (a search saved to the recent list, a pause by unplugging,
+  any toggle), because the lists watched all settings; they watch the folder sort, the one setting a query reads.
+- "Reset all settings" also wiped private values (the cast key every receiver's links hold, the crash report already
+  offered: it came back), and Android 10 tells no listener about `clear()`, so screens kept old values until something
+  else changed. It now removes the settings key by key, as export leaves the private ones out.
+- The waveform worker: a job cancelled by a skip cleared the reference to the job that replaced it, so after fast skips
+  two analyses were queued and the next skip cancelled the wrong one (the old track kept the worker while the current
+  one waited).
+- Checked on an emulator (a temporary AVD like `Trueform_API35`, port 5650, debug build, the demo library): a file opened
+  with "Open with", another folder played, the process ended (`die`) in the background, TrueForm opened from the
+  launcher: the activity held the file's intent, the folder stayed queued and nothing played; sleep timer at -60 dB,
+  volume 0.000575 in the fade, set again: back to 0.001; folder sort changed with a folder open re-sorted it, another
+  setting did not; Reset all settings put theme, sort and haptics back (the dark theme came back on screen at once) and
+  kept `_cast_key`, `_cast_port`; the notification's shuffle/repeat buttons followed four changes; three quick skips: the
+  current track's waveform was analysed next; a per-app language change recreated the activity and the mini player
+  followed the next track; artwork cache files written; no crash. JVM tests: 62 passed. Lint: `NewApi` clean.
+- Not checked: Android 10 itself (no image for it here, and an x86_64 Android 10 image cannot run the arm64-only library);
+  a phone.
+
+Left open (found, not changed; each needs a decision or a measurement first):
+- The media session's library callbacks (Android Auto, Bluetooth browsing, voice search) query the database on the main
+  thread; Albums and Artists aggregate the whole library. Futures from `g.io` would move them off it.
+- "Ignore tracks shorter than" deletes the short files' rows after reading them, so every scan finds them new again,
+  reads their tags and reports them as new.
+- `tracksUnder(recursive)` runs three queries per folder; the folders' `dfs_order` could select a subtree at once.
+- Restoring a large saved queue reads its tracks on the main thread at start (`QueueController.restore`).
+- `WaveformRepo` keeps a flow per track ever shown for the process's life; `presets.json` is written without a
+  temporary file; "Reset all settings" asks for no confirmation.

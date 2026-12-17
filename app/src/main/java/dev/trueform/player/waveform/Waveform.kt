@@ -243,7 +243,10 @@ class WaveformRepo(private val db: Db, private val library: LibraryRepo, private
             } catch (e: Exception) {
                 Log.w("TFWAVE", "analysis failed for $id: ${e.message}")
             } finally {
-                synchronized(this@WaveformRepo) { running = null; job = null }
+                // a cancelled job ends after prepare() started the next one: only the job still in charge clears it
+                // (clearing the next one's left two running and cancelled the wrong one at the next skip)
+                val me = coroutineContext[Job]
+                synchronized(this@WaveformRepo) { if (job === me) { running = null; job = null } }
                 pump()
             }
         }

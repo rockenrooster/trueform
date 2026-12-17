@@ -30,6 +30,7 @@ import dev.trueform.player.settings.NotificationButtons
 import dev.trueform.player.settings.S
 import dev.trueform.player.ui.components.plural
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -40,6 +41,8 @@ import kotlinx.coroutines.launch
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private lateinit var g: AppGraph
+    /** Follows shuffle and repeat for the notification's buttons; ends with this service (the scope is the app's). */
+    private var buttonsJob: kotlinx.coroutines.Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -53,8 +56,9 @@ class PlaybackService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(this, g.sessionPlayer, Callback())
             .setSessionActivity(activity)
             .build()
-        g.main.launch {
+        buttonsJob = g.main.launch {
             combine(g.queue.state, g.settings.flow(S.notificationButtons)) { s, b -> Triple(s.shuffle, s.repeat, b) }
+                .distinctUntilChanged()
                 .collect { (shuffle, repeat, buttons) -> updateButtons(shuffle, repeat, buttons) }
         }
         Log.i(TAG, "service created")
@@ -81,6 +85,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        buttonsJob?.cancel()
         g.queue.savePosition()
         session?.release()
         session = null

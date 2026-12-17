@@ -116,7 +116,10 @@ class Artwork(private val context: Context, private val repo: LibraryRepo, priva
         // ask for the same large picture at the same moment of a track change. A shared one made one of them fail, or
         // left a damaged file, and the player showed the placeholder for good.
         val tmp = File.createTempFile(target.name, ".tmp", dir)
-        tmp.outputStream().use { out.compress(Bitmap.CompressFormat.WEBP_LOSSY, if (size >= 1024) 88 else 82, it) }
+        // WEBP_LOSSY is API 30; on Android 10 the old WEBP is lossy below quality 100 (WEBP_LOSSY threw NoSuchFieldError)
+        @Suppress("DEPRECATION")
+        val format = if (android.os.Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
+        tmp.outputStream().use { out.compress(format, if (size >= 1024) 88 else 82, it) }
         if (out !== src) src.recycle()
         out.recycle()
         if (tmp.renameTo(target)) return target

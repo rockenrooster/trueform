@@ -61,6 +61,20 @@ fun audioPermission(): String =
 fun hasAudioPermission(context: Context) =
     ContextCompat.checkSelfPermission(context, audioPermission()) == PackageManager.PERMISSION_GRANTED
 
+/**
+ * Android's All files access page for TrueForm. Android 10 has none (its legacy storage needs none), and some phones
+ * leave it out: the app's own settings page then, never a crash.
+ */
+fun openAllFilesAccess(context: Context) {
+    val pkg = android.net.Uri.parse("package:${context.packageName}")
+    runCatching {
+        if (Build.VERSION.SDK_INT < 30) error("no All files access page before Android 11")
+        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg))
+    }.onFailure {
+        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)) }
+    }
+}
+
 /** First run: welcome, access to music, choose folders (docs/plan/04-ui-ux.md "First run"). */
 @Composable
 fun Onboarding(requestPermission: () -> Unit, onDone: () -> Unit) {

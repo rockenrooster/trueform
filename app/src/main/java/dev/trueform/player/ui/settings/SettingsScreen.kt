@@ -1,8 +1,5 @@
 package dev.trueform.player.ui.settings
 
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -145,7 +142,7 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
             S.openEqualizer.key -> actions.open(Dest.Equalizer)
             S.rescan.key -> g.scanner.request(asked = true)
             S.fullRescan.key -> g.scanner.request(full = true, asked = true)
-            S.allFilesAccess.key -> ctx.startActivity(Intent(AndroidSettings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+            S.allFilesAccess.key -> dev.trueform.player.ui.onboarding.openAllFilesAccess(ctx)
             S.outputProfiles.key -> actions.sheet(SheetKind.Message("Output profiles",
                 g.dsp.profiles().joinToString("\n") { it.second.ifBlank { it.first } }.ifEmpty { "No outputs remembered yet." }))
             S.exportPresets.key -> exportPresets.launch("trueform-presets.json")

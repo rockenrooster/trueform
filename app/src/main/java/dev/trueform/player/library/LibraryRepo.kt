@@ -16,7 +16,9 @@ import kotlin.math.pow
 class LibraryRepo(val db: Db, private val settings: Settings) {
 
     private fun <T> watch(vararg groups: Db.Group, query: () -> T): Flow<T> {
-        val flows = groups.map { db.changes(it) } + settings.version.map { 0L }
+        // The folder sort is the one setting a query reads: every other write (a search, a pause, a toggle) re-ran every
+        // open list's query
+        val flows = groups.map { db.changes(it) } + settings.flow(S.folderSort).map { 0L }
         return combine(flows) { it.sum() }.map { query() }.flowOn(Dispatchers.IO)
     }
 

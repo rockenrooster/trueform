@@ -169,6 +169,7 @@ private fun Main(g: AppGraph) {
     val nav = remember { Nav() }
     val scope = rememberCoroutineScope()
     val ui = remember { PlayerUi(g, scope) }
+    androidx.compose.runtime.DisposableEffect(ui) { onDispose { ui.release() } }
     val expand = remember { Animatable(0f) }
     var sheet by remember { mutableStateOf<SheetKind?>(null) }
     val snackbar = remember { SnackbarHostState() }
