@@ -176,6 +176,17 @@ This part needs experiments on a real receiver; the behaviour in the table of se
 mechanism above is the planned way to get it. If adoption cannot be made reliable, fall back to "load at the
 receiver's last reported position" and record the limit in PROGRESS.md and PLAN.md.
 
+**Volume** (`CastVolume`, behind `SessionPlayer`). The volume keys and Android's slider do not use Media3's own steps:
+`RemoteCastPlayer.increaseDeviceVolume` is "the level the receiver reported last, plus one" (**verified**, 1.11.1), every
+report overwrites that level, and reports come late, so a few quick presses down turned a TV up again. Instead:
+
+- A step (5 %) or a slider position counts from what was asked for last; the receiver's report counts again once there
+  was neither a press nor a report for 3 s. The session shows the level asked for, so the slider does not jump either.
+- One request is on its way at a time; the next one, with the latest level, goes out when the receiver reports (or after
+  1 s: a receiver already at that level reports nothing). A held key does not queue up on a slow TV.
+- Steps count from the exact level (32 % to 27 %), not from the level rounded to 20 steps.
+- `CastLog` has a line for every level asked for and every level reported.
+
 ## T5. `CastGuard`
 
 - While `Connected` and the remote is set to play: hold `PowerManager.PARTIAL_WAKE_LOCK` (`trueform:cast`) and a

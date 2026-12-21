@@ -986,3 +986,39 @@ time a large library) and `bench`.
   passed. No call to a list method that only Android 15 has (`reversed`, `removeLast`…) in the compiled code.
 - Not checked: a phone; Assistant and a car themselves (their requests were made by a `MediaBrowser` and an intent); a
   Chromecast ("End of this track" while casting still stops just after the next song begins); Google's own backup.
+
+## Follow-up — the volume while casting (2026-12-21)
+
+The owner: "volume control while chrome casting jumps around a lot. Sometimes even volume down makes the volume go up on
+my TV."
+
+- **Cause** (read in the compiled classes of Media3 1.11.1 and play-services-cast 22.3.1): `RemoteCastPlayer` takes a
+  step from the level the receiver reported last and lets every report overwrite that level. Reports come late: with a
+  TV slower than two presses, the report of the first press arrives while the TV is already lower, and the next press
+  down asks for more than the TV is at. Android's slider followed the same late reports. `CastSession.setVolume` tells
+  nothing back, and every request also carries the level the phone believes the receiver to be at.
+- **Now** `cast/CastVolume.kt`, behind `SessionPlayer` (07-chromecast.md T4): a step counts from what was asked for last,
+  one request is on its way at a time, the receiver's reports count again after 3 s of quiet, and the slider shows the
+  level asked for. The cast log has every level asked for and reported.
+- **Before and after**, on an emulator (a temporary AVD, port 5650): no Chromecast can be reached from there, so a stand-in
+  TV was put under the real Media3 and Google cast classes (a `CastSession` whose connection was replaced; temporary code,
+  not committed), and the presses went through Android's media session service, as the keys do. The TV took 300 ms a
+  request. Only "volume down" was pressed:
+
+  | | the TV went (%) | the slider went (of 20) |
+  |---|---|---|
+  | before, 8 presses from 50 % | 45 40 35 **40** 35 35 30 25 | 9 8 7 6 5 4 3 2 **7** 6 5 |
+  | now | 45 35 20 10 | 9 8 7 6 5 4 3 2 |
+  | before, held for 12 steps from 80 % | 75 70 65 60 55 50 **70** 65 60 55 **65** 60 | 15 … 4 **11** 10 **14** 13 12 11 **13** 12 |
+  | now | 75 50 20 | 15 … 4 |
+
+  A TV of 900 ms a request, ten presses from 80 %: 75 50 30. The slider dragged from 5 to 15: 25 65 75. The TV's own
+  remote to 32 %: the slider followed, one press down asked for 27 %.
+  With the stand-in playing a queue, the real volume keys: eight down from 50 %, 10 %; the phone's own volume untouched.
+  Wi-Fi gone and back (the TV turned to 70 % meanwhile): the slider at 70 %, three down 55 %. After the cast the keys
+  change the phone's volume again. While the receiver is paused the keys are the phone's: Android sends them only to a
+  session that plays. No crash.
+- JVM: `CastVolumeTest` (8 tests: TVs of 20 to 1500 ms a request, 15 to 100 steps, one that does not follow, its own
+  remote, the slider, a held key; and Media3's way, which has to turn the simulated TV up). 81 tests passed.
+- Not checked: a real Chromecast or TV. The slider in Google's own cast dialog (the cast button while connected) is
+  Google's code and unchanged.

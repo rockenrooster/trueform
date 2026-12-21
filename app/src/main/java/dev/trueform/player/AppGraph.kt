@@ -131,7 +131,7 @@ class AppGraph(val app: Application) {
         watchPlayerSettings()
         p
     }
-    val sessionPlayer by lazy { SessionPlayer(corePlayer, queue) }
+    val sessionPlayer by lazy { SessionPlayer(corePlayer, queue, cast?.volume) }
 
     /** Underruns and formats since start, for the debug dump and Settings → Advanced → Audio details. */
     @Volatile var underruns = 0

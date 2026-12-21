@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
 import java.security.SecureRandom
+import com.google.android.gms.cast.Cast as GmsCast
 import com.google.android.gms.cast.MediaMetadata as CastMetadata
 
 /** What the cast button, the output sheet and the player show (docs/plan/07-chromecast.md T4). */
@@ -89,6 +90,17 @@ class CastManager(private val g: AppGraph) : CastHttpServer.Handler {
     private var lastRemotePos = 0L           // the receiver's last known position, for a drop to the phone
     private var lastRemoteAt = 0L
     private var lastRemotePlaying = false
+
+    /** The receiver's volume, for the media session (T4): the volume keys and Android's slider. */
+    val volume = CastVolume(main::postDelayed, main::removeCallbacks)
+    private var session: CastSession? = null   // whose volume it is
+    private val volumeReports = object : GmsCast.Listener() {
+        override fun onVolumeChanged() {
+            val v = session?.volume ?: return
+            log.add("volume: the receiver is at ${percent(v)}")
+            volume.report(v)
+        }
+    }
 
     val isRemote: Boolean get() = ::remote.isInitialized && remote.isCastSessionAvailable
 
@@ -159,13 +171,14 @@ class CastManager(private val g: AppGraph) : CastHttpServer.Handler {
         override fun onSessionStarting(session: CastSession) { resumed = false; connecting(session, "starting") }
         override fun onSessionStarted(session: CastSession, sessionId: String) = connected(session, "started")
         override fun onSessionStartFailed(session: CastSession, error: Int) = ended("start failed, error $error")
-        override fun onSessionEnding(session: CastSession) = log.add("session: ending")
+        override fun onSessionEnding(session: CastSession) { takeVolume(null); log.add("session: ending") }
         override fun onSessionEnded(session: CastSession, error: Int) = ended("ended, error $error")
         override fun onSessionResuming(session: CastSession, sessionId: String) { resumed = true; connecting(session, "resuming") }
         override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) = connected(session, "resumed")
         override fun onSessionResumeFailed(session: CastSession, error: Int) = ended("resume failed, error $error")
         override fun onSessionSuspended(session: CastSession, reason: Int) {
             resumed = true
+            takeVolume(null)
             _state.value = CastState(CastState.Phase.RECONNECTING, session.castDevice?.friendlyName)
             log.add("session: suspended, reason $reason")
             guard.update()
@@ -187,10 +200,26 @@ class CastManager(private val g: AppGraph) : CastHttpServer.Handler {
         g.settings.putPrivateLong(OPEN, 1)
         g.outputs.setCast(name)
         log.add("session: $how ($name)")
+        takeVolume(s)
         guard.update()
     }
 
+    /** From now on the volume is [s]'s; null: the phone's own. */
+    private fun takeVolume(s: CastSession?) {
+        session?.removeCastListener(volumeReports)
+        session = s
+        if (s == null) return volume.detach()
+        s.addCastListener(volumeReports)
+        volume.attach(s.volume) { v ->
+            log.add("volume: ${percent(v)} asked for")
+            runCatching { s.volume = v }   // the connection just went: the session's end follows
+        }
+    }
+
+    private fun percent(v: Double) = "%.1f %%".format(java.util.Locale.US, v * 100)
+
     private fun ended(how: String) {
+        takeVolume(null)
         _state.value = CastState.NONE
         g.settings.putPrivateLong(OPEN, 0)
         g.outputs.setCast(null)
