@@ -77,6 +77,7 @@ import dev.trueform.player.ui.components.TextBtn
 import dev.trueform.player.ui.components.TfIcons
 import dev.trueform.player.ui.components.formatDuration
 import dev.trueform.player.ui.components.formatTotal
+import dev.trueform.player.ui.components.plural
 import dev.trueform.player.ui.player.PlayerUi
 import dev.trueform.player.ui.sync.deleteSheet
 import dev.trueform.player.ui.theme.Tf
@@ -89,7 +90,8 @@ import kotlin.math.roundToInt
 
 sealed interface SheetKind {
     data object Queue : SheetKind
-    data class TrackActions(val track: Track, val fromPlayer: Boolean = false, val playlistId: Long? = null) : SheetKind
+    /** [at]: the song's place in the playlist it was opened from. */
+    data class TrackActions(val track: Track, val fromPlayer: Boolean = false, val playlistId: Long? = null, val at: Int = -1) : SheetKind
     data class FolderActions(val folder: Folder) : SheetKind
     data class PlaylistActions(val playlist: Playlist) : SheetKind
     data class Info(val track: Track) : SheetKind
@@ -130,7 +132,11 @@ fun SheetHost(kind: SheetKind, ui: PlayerUi, actions: UiActions) {
                 is SheetKind.Info -> TrackInfoSheet(kind.track)
                 is SheetKind.AddToPlaylist -> AddToPlaylistSheet(kind.trackIds, actions)
                 is SheetKind.NewPlaylist -> NameSheet("New playlist", "", "Create") { name ->
-                    g.io.launch { g.library.createPlaylist(name, kind.trackIds) }; actions.closeSheet()
+                    g.io.launch {
+                        g.library.createPlaylist(name, kind.trackIds)
+                        if (kind.trackIds.isNotEmpty()) actions.snack("${plural(kind.trackIds.size, "song")} added to \"$name\"")
+                    }
+                    actions.closeSheet()
                 }
                 is SheetKind.Rename -> NameSheet("Rename playlist", kind.playlist.name, "Rename") { name ->
                     g.io.launch { g.library.renamePlaylist(kind.playlist.id, name) }; actions.closeSheet()
@@ -206,18 +212,16 @@ private fun TrackActionsSheet(k: SheetKind.TrackActions, actions: UiActions) {
     if (k.playlistId != null) ActionRow(TfIcons.Delete, "Remove from this playlist") {
         g.io.launch {   // not the sheet's scope: it ends with the sheet
             val before = g.library.playlistTracks(k.playlistId).map { it.id }
-            g.library.setPlaylistTracks(k.playlistId, before - t.id)
+            // the one the menu was opened on: a playlist may hold a song twice
+            g.library.setPlaylistTracks(k.playlistId, if (before.getOrNull(k.at) == t.id) before.filterIndexed { i, _ -> i != k.at } else before - t.id)
             actions.undo("Removed from the playlist") { withContext(Dispatchers.IO) { g.library.setPlaylistTracks(k.playlistId, before) } }
         }
         actions.closeSheet()
     }
-    if (t.album.isNotBlank()) ActionRow(TfIcons.Album, "Go to album") {
-        scope.launch {
-            val key = withContext(Dispatchers.IO) { g.library.albums().firstOrNull { a -> a.title == t.album && g.library.albumTracks(a.key).any { it.id == t.id } }?.key }
-            actions.closeSheet()
-            if (key != null) { if (k.fromPlayer) actions.openFromPlayer(Dest.Album(key)) else actions.open(Dest.Album(key)) }
-        }
-    }
+    fun go(d: Dest) { actions.closeSheet(); if (k.fromPlayer) actions.openFromPlayer(d) else actions.open(d) }
+    if (t.album.isNotBlank()) ActionRow(TfIcons.Album, "Go to album") { go(Dest.Album(g.library.albumKey(t))) }
+    val artist = t.albumArtist.ifEmpty { t.artist }   // as the Artists tab groups them
+    if (artist.isNotBlank()) ActionRow(TfIcons.Artist, "Go to artist") { go(Dest.Artist(artist)) }
     ActionRow(TfIcons.Folder, "Go to folder") { actions.closeSheet(); actions.goToFolderOf(t) }
     ActionRow(TfIcons.Info, "Track info") { actions.sheet(SheetKind.Info(t)) }
     ActionRow(TfIcons.Delete, "Delete…", Tf.colors.danger) {
@@ -274,8 +278,11 @@ private fun PlaylistActionsSheet(p: Playlist, actions: UiActions) {
         }
     }
     ActionRow(TfIcons.Delete, "Delete playlist", Tf.colors.danger) {
-        scope.launch(Dispatchers.IO) { g.library.deletePlaylist(p.id) }
-        actions.closeSheet(); actions.back()
+        g.io.launch {   // not the sheet's scope: it ends with the sheet
+            val putBack = g.library.deletePlaylist(p.id)
+            actions.undo("Deleted \"${p.name}\"") { withContext(Dispatchers.IO) { putBack() } }
+        }
+        actions.closeSheet(); actions.leave(Dest.Playlist(p.id))
     }
 }
 
@@ -288,7 +295,14 @@ private fun AddToPlaylistSheet(ids: List<Long>, actions: UiActions) {
     ActionRow(TfIcons.Add, "New playlist", Tf.colors.accent) { actions.sheet(SheetKind.NewPlaylist(ids)) }
     Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
         for (p in lists) ActionRow(TfIcons.PlaylistPlay, "${p.name}  ·  ${p.trackCount}") {
-            scope.launch(Dispatchers.IO) { g.library.addToPlaylist(p.id, ids) }
+            g.io.launch {   // not the sheet's scope: it ends with the sheet
+                val n = g.library.addToPlaylist(p.id, ids)
+                actions.snack(when {
+                    n == 0 -> "Already in \"${p.name}\""
+                    ids.size == 1 -> "Added to \"${p.name}\""
+                    else -> "${plural(n, "song")} added to \"${p.name}\"" + if (n < ids.size) ", ${ids.size - n} already there" else ""
+                })
+            }
             actions.closeSheet()
         }
     }

@@ -115,6 +115,7 @@ fun EqScreen(actions: UiActions) {
     LaunchedEffect(Unit) {
         while (true) {
             delay(100)
+            androidx.compose.runtime.withFrameMillis { }   // parks while the app is not visible (screen off)
             val l = g.localDsp.limiter
             limitDb = l?.reductionDb ?: 0f
             l?.clearPeak()

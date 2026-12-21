@@ -40,7 +40,9 @@ enum class CastQuality(val bits: Int, val maxRate: Int, val label: String) {
 enum class SyncEvery(val minutes: Int, val label: String) {
     M15(15, "15 minutes"), H1(60, "Hour"), H2(120, "2 hours"), H6(360, "6 hours"), D1(1440, "Day"),
 }
-enum class NotificationButtons(val label: String) { SHUFFLE_REPEAT("Shuffle and repeat"), NONE("None") }
+enum class NotificationButtons(val label: String) {
+    SHUFFLE_REPEAT("Shuffle and repeat"), SHUFFLE_THUMBS_UP("Shuffle and thumbs up"), NONE("None"),
+}
 
 /** Every setting, its default and its row (docs/plan/09-settings.md). */
 object S {
@@ -126,7 +128,7 @@ object S {
     val resumeOnConnect = Toggle("resume_on_connect", false, BLUETOOTH, "Resume when a Bluetooth device connects", keywords = "car headset auto play")
     val resumeOnlyIfPlaying = Toggle("resume_only_if_playing", true, BLUETOOTH, "…only if it was playing when it disconnected", keywords = "bluetooth")
     val resumeDelayMs = Number("resume_delay_ms", 1500, BLUETOOTH, "…delay before resuming", 0..5000, 500, "ms", keywords = "bluetooth")
-    val notificationButtons = Choice("notification_buttons", NotificationButtons.SHUFFLE_REPEAT, BLUETOOTH, "Notification buttons", NotificationButtons.entries, { it.label }, keywords = "lock screen shuffle repeat")
+    val notificationButtons = Choice("notification_buttons", NotificationButtons.SHUFFLE_REPEAT, BLUETOOTH, "Notification buttons", NotificationButtons.entries, { it.label }, keywords = "lock screen shuffle repeat thumbs up rate car")
 
     // Updates
     val checkUpdates = Toggle("check_updates", true, UPDATES, "Check for updates", "Ask GitHub for a newer build when the library opens", "github release")
@@ -138,8 +140,8 @@ object S {
     val decoderInfo = Info("decoder_info", ADVANCED, "Decoder", "ffmpeg formats codecs")
     val clearWaveforms = Action("clear_waveforms", ADVANCED, "Clear waveform cache", keywords = "storage")
     val clearArtwork = Action("clear_artwork", ADVANCED, "Clear artwork cache", keywords = "storage images")
-    val exportSettings = Action("export_settings", ADVANCED, "Export settings and presets", keywords = "backup")
-    val importSettings = Action("import_settings", ADVANCED, "Import settings and presets", keywords = "restore")
+    val exportSettings = Action("export_settings", ADVANCED, "Export", "Settings, EQ presets, playlists, thumbs up and play counts in one file", "backup")
+    val importSettings = Action("import_settings", ADVANCED, "Import", "Adds an exported file to what is here; its settings replace yours", "restore backup playlists presets")
     val exportLogs = Action("export_logs", ADVANCED, "Export logs", "Cast log, last crash and the player state", "debug report")
     val resetAll = Action("reset_all", ADVANCED, "Reset all settings", keywords = "defaults")
     val licenses = Action("licenses", ADVANCED, "Licenses", "Third-party software in TrueForm", "open source ffmpeg")

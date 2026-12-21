@@ -597,7 +597,7 @@ fun SyncFoldersScreen(actions: UiActions) {
                     val room = (here + free).coerceAtLeast(1)
                     Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(c.surface3)) {
                         if (here > 0) Box(Modifier.weight(here.toFloat() / room).fillMaxHeight().background(c.accent.copy(alpha = 0.5f)))
-                        if (toCopy > 0) Box(Modifier.weight(toCopy.coerceAtMost(free).toFloat() / room).fillMaxHeight().background(if (toCopy > free) c.danger else c.accent))
+                        if (minOf(toCopy, free) > 0) Box(Modifier.weight(toCopy.coerceAtMost(free).toFloat() / room).fillMaxHeight().background(if (toCopy > free) c.danger else c.accent))
                         val rest = (room - here - toCopy.coerceAtMost(free)).coerceAtLeast(0)
                         if (rest > 0) Spacer(Modifier.weight(rest.toFloat() / room))
                     }

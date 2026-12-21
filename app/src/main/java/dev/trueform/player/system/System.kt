@@ -88,7 +88,9 @@ class OutputRoutes(context: Context, private val onChange: (key: String, label: 
  * Sleep timer (docs/plan/08-bluetooth-system.md T6): minutes, or the end of the current track; fades out over the
  * last 10 s when the setting is on, then pauses and restores the volume.
  */
-class SleepTimer(private val scope: CoroutineScope, private val player: () -> Player, private val fade: () -> Boolean) {
+class SleepTimer(private val scope: CoroutineScope, private val player: () -> Player,
+                 /** The phone's own player while it is the one playing; null while casting. */
+                 private val local: () -> ExoPlayer?, private val fade: () -> Boolean) {
     private val _remaining = MutableStateFlow<Int?>(null)
     /** Whole minutes left, or null when off (0 while it ends with the track). */
     val remainingMin: StateFlow<Int?> = _remaining
@@ -96,7 +98,7 @@ class SleepTimer(private val scope: CoroutineScope, private val player: () -> Pl
     val endOfTrack: StateFlow<Boolean> = _endOfTrack
     private var job: Job? = null
     private var endsAt = 0L
-    private var listener: Player.Listener? = null
+    private var release: (() -> Unit)? = null
 
     fun start(minutes: Int) {
         cancel()
@@ -122,20 +124,28 @@ class SleepTimer(private val scope: CoroutineScope, private val player: () -> Pl
 
     fun startEndOfTrack() {
         cancel()
-        val p = player()
         _endOfTrack.value = true
         _remaining.value = 0
-        if (p is ExoPlayer) p.pauseAtEndOfMediaItems = true
-        else listener = object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) { player().pause(); cancel() }
+        // The phone's player stops exactly there. On a phone with Google services it sits inside Media3's CastPlayer: asked
+        // whether that one is an ExoPlayer, this paused only once the next track had started, and a bit of it was heard.
+        val exo = local()?.also { it.pauseAtEndOfMediaItems = true }
+        val p = exo ?: player()
+        val listener = object : Player.Listener {   // a pause by hand keeps the timer: the track has not ended
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) cancel()
             }
-        }.also { p.addListener(it) }
-        scope.launch {   // turn the flag off once it has paused
-            while (_endOfTrack.value) {
-                delay(1000)
-                if (!p.playWhenReady) { cancel(); break }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {   // a Chromecast: the next one just began
+                if (exo == null && (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)) {
+                    p.pause()
+                    cancel()
+                }
             }
+            override fun onPlaybackStateChanged(playbackState: Int) { if (playbackState == Player.STATE_ENDED) cancel() }
+        }
+        p.addListener(listener)
+        release = {
+            p.removeListener(listener)
+            exo?.pauseAtEndOfMediaItems = false
         }
     }
 
@@ -143,12 +153,9 @@ class SleepTimer(private val scope: CoroutineScope, private val player: () -> Pl
         job?.cancel()
         job = null
         _remaining.value = null
-        if (_endOfTrack.value) {
-            _endOfTrack.value = false
-            (player() as? ExoPlayer)?.pauseAtEndOfMediaItems = false
-            listener?.let { player().removeListener(it) }
-            listener = null
-        }
+        _endOfTrack.value = false
+        release?.invoke()
+        release = null
     }
 
     private suspend fun finish() {

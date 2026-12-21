@@ -44,7 +44,8 @@ class Artwork(private val context: Context, private val repo: LibraryRepo, priva
         memory.get(key)?.let { return it }
         return withContext(io) {
             repeat(2) {
-                val f = file() ?: return@withContext null
+                // no room left for the cache file, or none in the database: the placeholder, not the end of the app
+                val f = runCatching(file).onFailure { android.util.Log.w("TFART", "no picture for $key", it) }.getOrNull() ?: return@withContext null
                 decodeFile(f)?.let { memory.put(key, it); return@withContext it }
                 f.delete()   // damaged: written by an older build while another request wrote the same file
             }

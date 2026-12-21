@@ -60,6 +60,7 @@ class Scanner(
     private val db: Db,
     private val repo: LibraryRepo,
     private val settings: Settings,
+    private val userData: UserData,
     scope: CoroutineScope,
 ) {
     enum class Phase { IDLE, WALKING, READING_TAGS }
@@ -163,12 +164,7 @@ class Scanner(
         }
         val gone = rows.filter { it.available && !File(it.path).exists() }
         if (gone.isNotEmpty()) {
-            db.tx {
-                for (r in gone) {
-                    delete("tracks", "id = ?", arrayOf(r.id.toString()))
-                    delete("waveforms", "track_id = ?", arrayOf(r.id.toString()))
-                }
-            }
+            db.tx { UserData.drop(this, gone.map { it.id }) }
             rebuildFolders(repo.scanRoots().filter { it.included && !File(it.path).let { f -> f.isDirectory && f.canRead() } }.map { it.path })
             repo.relinkPlaylists()
             db.changed(Db.Group.TRACKS, Db.Group.FOLDERS, Db.Group.PLAYLISTS)
@@ -258,10 +254,7 @@ class Scanner(
             for ((id, folder) in misplaced) update("tracks", Db.values("folder_id" to folder), "id = ?", arrayOf(id.toString()))
             for ((k, f) in moves) update("tracks", Db.values("path" to f.path, "file_name" to f.name, "folder_id" to folderIds.getValue(f.dir)),
                 "id = ?", arrayOf(k.id.toString()))
-            for (k in reallyGone) {
-                delete("tracks", "id = ?", arrayOf(k.id.toString()))
-                delete("waveforms", "track_id = ?", arrayOf(k.id.toString()))
-            }
+            UserData.drop(this, reallyGone.map { it.id })
             // Volumes that are missing keep their rows, marked unavailable; present ones are available again.
             for (u in unreadable) execSQL("UPDATE tracks SET available = 0 WHERE path LIKE ? ESCAPE '\\'", arrayOf("${escape(u)}/%"))
             for (r in readable) execSQL("UPDATE tracks SET available = 1 WHERE available = 0 AND path LIKE ? ESCAPE '\\'", arrayOf("${escape(r)}/%"))
@@ -279,16 +272,17 @@ class Scanner(
         // edited tag); pictures that did not change find their cache files again by their checksum.
         if (full) db.writableDatabase.execSQL("UPDATE tracks SET art_hash = NULL WHERE available = 1")
         val unreadableFiles = if (pending.isNotEmpty()) probeAll(pending) else 0
+        val addedPaths = reallyAdded.mapTo(HashSet()) { it.path }
+        userData.giveBack(addedPaths)   // songs that came back (or came in from a copy): their thumbs up, plays and playlists
         // too short: out of the library and onto the list the walk skips (not counted as new when first seen either)
         var newShort = 0
         if (minMs > 0) {
-            val addedPaths = reallyAdded.mapTo(HashSet()) { it.path }
-            newShort = db.query("SELECT path FROM tracks WHERE meta_state = 1 AND duration_ms < ?", minMs) { it.getString(0) }
-                .count { it in addedPaths }
+            val short = db.query("SELECT id, path FROM tracks WHERE meta_state = 1 AND duration_ms < ?", minMs) { it.getLong(0) to it.getString(1) }
+            newShort = short.count { it.second in addedPaths }
             db.tx {
                 execSQL("""INSERT OR REPLACE INTO short_files(path, size, mtime, duration_ms)
                     SELECT path, size, mtime, duration_ms FROM tracks WHERE meta_state = 1 AND duration_ms < ?""", arrayOf(minMs))
-                delete("tracks", "meta_state = 1 AND duration_ms < ?", arrayOf(minMs.toString()))
+                UserData.drop(this, short.map { it.first })
             }
         }
         rebuildFolders(unreadable)
@@ -474,6 +468,7 @@ class Scanner(
             "codec" to p.codec, "container" to p.container, "bitrate" to p.bitrate, "rg_track_gain" to p.rgTrackGain,
             "rg_track_peak" to p.rgTrackPeak, "rg_album_gain" to p.rgAlbumGain, "rg_album_peak" to p.rgAlbumPeak,
             "meta_state" to 1, "date_added" to System.currentTimeMillis()), android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE)
+        userData.giveBack(setOf(path))
         db.changed(Db.Group.TRACKS)
         return repo.trackByPath(path)
     }

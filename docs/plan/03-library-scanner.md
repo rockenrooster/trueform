@@ -62,7 +62,7 @@ data class PlaylistEntry(val playlistId: Long, val position: Int, val trackId: L
 Later milestones add `waveforms` (M5), `eq_presets` and `output_profiles` (M6, M8). The database is plain SQLite
 (`Db.kt`), not Room. Released builds hold playlists, play counts and thumbs up, so `Db.onUpgrade` migrates one
 version at a time and never drops a table. Version 2 adds `tracks.thumbs_up_at` (when the thumbs up was given, 0 for
-none). Until version 2 it rebuilt every table.
+none), version 3 `short_files` (T3), version 4 `kept_songs` (T8). Until version 2 it rebuilt every table.
 
 ## T2. Storage roots and permission
 
@@ -91,7 +91,7 @@ Single entry point `Scanner.request(reason, full = false)`; requests are debounc
    - path gone → candidate for deletion.
    - **move detection**: a gone path and a new path with the same file name, size and mtime are one file that moved;
      update the row's path and folder instead of delete + insert (keeps play counts, playlists, waveform).
-   - remaining gone paths under a scanned root → delete rows.
+   - remaining gone paths under a scanned root → delete rows; what the owner did with those songs is kept (T8).
 4. Roots that are not mounted or not readable: do **not** delete anything; set `available = false` on their tracks
    and folders. When they return, the walk sets `available = true` again.
 5. Rebuild `folders` from the track paths (every ancestor up to its root; the root itself is a top-level folder),
@@ -106,7 +106,8 @@ Single entry point `Scanner.request(reason, full = false)`; requests are debounc
 2. Optional filter "Ignore tracks shorter than N seconds" (default 0 = off) deletes rows after probing and keeps
    the files in `short_files` (path, size, mtime, duration): phase A skips them while they are unchanged and still too
    short, and reads them again when they change or the setting goes down (database version 3).
-3. Progress as `StateFlow<ScanProgress>(phase, found, probed, toProbe)`.
+3. New songs get back what was kept for them (T8).
+4. Progress as `StateFlow<ScanProgress>(phase, found, probed, toProbe)`.
 
 Triggers: first grant; app start if the setting "Scan on start" is on (default on); a `ContentObserver` on
 `MediaStore.Audio.Media.EXTERNAL_CONTENT_URI` if "Watch for new music" is on (default on, debounced 5 s); pull to
@@ -130,7 +131,10 @@ what the last scan found, and a snackbar reports it when it ends.
   without an album-artist tag is "the tracks with this album name in this folder", which suits folder-organised
   libraries and keeps compilations together). Artists: `COALESCE(NULLIF(albumArtist,''), artist)`.
 - Smart lists: thumbs up (newest first, all of them), recently added (by `dateAdded`), most played, recently played.
-- `search(text)`: tracks (title, artist, album, file name), albums, artists, folders (name); 50 per group.
+- `search(text)`: tracks (title, artists, album, file name), albums, artists, folders (name); 50 per group. Every word
+  has to match somewhere, in any order; case, accents and apostrophes do not matter ("bjork joga", "dont stop"), and
+  "acdc" finds AC/DC. The closest names first, then the most played. `SearchIndex` holds the folded names in memory,
+  made once per state of the library (a soft reference), not a query for every letter typed.
 - `playInfo(path)`: `TrackPlayInfo(knownFrames, gain)` for the data source, called off the main thread. Gain from
   the ReplayGain settings (M6); 1.0 until then.
 - Play statistics: increment `playCount` and set `lastPlayed` when a track has played for half its length or 4
@@ -143,8 +147,11 @@ Natural comparator: digit runs compare as numbers, the rest case-insensitively t
 
 - Create, rename, delete, add tracks, remove, reorder.
 - Entries store the track id **and** the path; after a scan, entries whose id vanished are re-linked by path.
-- Import and export `.m3u` / `.m3u8` (UTF-8, relative paths resolved against the playlist's folder). The scanner
-  lists playlist files it finds under the roots for one-tap import.
+- Export and import `.m3u` / `.m3u8` (Playlists › Import a playlist: Android's file picker). A song is found by the end
+  of its path, so a playlist made on the PC ("D:\Music\Queen\One.flac") works; relative paths start at the playlist's
+  folder. UTF-8, or Windows-1252 where it is not.
+- A song is added to a playlist once ("Already in …"); a playlist made from a queue may hold it twice, so its page keys
+  rows by song and occurrence. Deleting a playlist offers Undo.
 
 ## T6. Artwork (`Artwork.kt`)
 
@@ -178,9 +185,23 @@ Functional only, so the owner can browse and play at the end of M3:
   `QueueController.play(tracksUnder(folder, recursive = true), startIndex, source = Folder(...))`.
 - Keep state in view models (`LibraryViewModel`, `FolderPickerViewModel`); M4 replaces only the composables.
 
+## T8. What the owner did with the library (`UserData.kt`)
+
+Playlists, thumbs up and play counts are in the database, which is not backed up, and hang on rows that go with their
+files. No scan can bring them back, so:
+
+- A song that leaves the library (its file gone, its folder excluded, too short) with plays, a thumbs up or a place in a
+  playlist leaves a row in `kept_songs`: path, size, title, artist, length, and those numbers.
+- New songs in a scan are compared with it: the same path; else the same file name and size; else the same title and
+  artist within 2 s of the length. The match gets the numbers (the higher play count) and its places in playlists.
+- `files/library-backup.json` holds all of it, written a minute after the last change (and only when it differs).
+  Android's backup takes it along with the settings; a new, empty library takes it in at its first start, before the
+  first scan. Songs not on the phone yet wait in `kept_songs` until they are (music sync brings them later).
+- Settings › Advanced › Export and Import carry the same in the settings file. An import adds, it takes nothing away.
+
 ## Tests
 
-- JVM: natural comparator; `scan_roots` prefix rules; move detection; M3U parsing and writing; album grouping key.
+- JVM: search and its ranking; `kept_songs` matching and the copy's format; M3U paths; natural comparator; `scan_roots` prefix rules; move detection; M3U parsing and writing; album grouping key.
 - Device (`androidTest`): build a tree under `getExternalFilesDir("scan-test")` from the M1 corpus (three levels,
   100 files by copying), then: counts and hierarchy; add, modify, delete and move files and rescan; an unreadable
   root keeps its rows with `available = false`; a root that reappears restores them; tags read correctly;

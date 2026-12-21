@@ -34,6 +34,11 @@ quick-settings controls, pause on unplug. This milestone adds the rest and verif
   returns the window items.
 - `onGetChildren` pages with `LIMIT/OFFSET`. `onSearch` / `onGetSearchResult` use `LibraryRepo.search` (voice
   search in the car).
+- "Play …" in words (Assistant, a car: a request with a search query; `MEDIA_PLAY_FROM_SEARCH` to the activity) plays the
+  playlist, artist, song, album or folder whose name comes closest (`LibraryTree.resolveWords`), "… by …" included; a
+  song plays with its folder as the queue. Without words: the queue goes on, or everything shuffles. What is not found
+  fails the request and leaves the queue alone.
+- Launcher shortcuts (a long press on the icon, `Shortcuts.kt`): Shuffle all, Thumbs up, Search.
 - Artwork for outside controllers: a small read-only `ContentProvider` (`dev.trueform.player.art`) that opens the
   cached 256-pixel thumbnail for `track/<id>` or `folder/<id>`. Use these `content://` URIs as `artworkUri` in
   every `MediaItem`; the session's `BitmapLoader` and Coil resolve the same ids in-process.

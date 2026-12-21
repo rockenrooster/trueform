@@ -92,6 +92,16 @@ class UpdaterTest {
         assertEquals(UpdateState.Idle, same.state.value)
     }
 
+    @Test
+    fun checkNowSaysWhenGitHubCannotBeAsked() {
+        val offline = object : UpdateHttp {
+            override fun get(url: String, limit: Int): ByteArray = throw IOException("offline")
+            override fun download(url: String, to: File, progress: (Long) -> Unit) = throw IOException("offline")
+        }
+        assertFalse(runBlocking { updater(41, offline).checkNow() })
+        assertTrue(runBlocking { updater(41, FakeHttp()).checkNow() })
+    }
+
     private fun downloaded(http: FakeHttp, verify: (File) -> String? = { null }): UpdateState {
         val u = updater(41, http, verify)
         val r: Release = Updater.parseRelease(http.json)!!

@@ -129,7 +129,7 @@ Milestone = where the setting is implemented. Defaults are the values in force a
 | Resume when a Bluetooth device connects | toggle | off | M8 |
 | …only if it was playing when it disconnected | toggle | on | M8 |
 | …delay before resuming | number, 0–5000 ms, step 500 | 1500 ms | M8 |
-| Notification buttons | choice: shuffle and repeat, none | shuffle and repeat | M8 |
+| Notification buttons | choice: shuffle and repeat, shuffle and thumbs up, none | shuffle and repeat | M8 |
 
 ### Updates
 
@@ -146,7 +146,7 @@ Milestone = where the setting is implemented. Defaults are the values in force a
 | Audio details | info: current output device, sample rate, format, buffer size, underruns this session | M2 |
 | Decoder | info: FFmpeg version and the formats built in | M1 |
 | Clear waveform cache / artwork cache | actions | M5 / M3 |
-| Export settings and presets / Import | actions (one JSON file; import validates keys and ranges) | M9 |
+| Export / Import | actions (one JSON file: settings, EQ presets, playlists, thumbs up, play counts; import validates keys and ranges, and adds to the library) | M9 |
 | Export logs | action (share `cast.log`, the last crash file and a state dump) | M11 |
 | Reset all settings | action | M9 |
 | Licenses | action (screen from `docs/LICENSES.md` content) | M10 |
@@ -157,8 +157,9 @@ Milestone = where the setting is implemented. Defaults are the values in force a
 2. Walk the tables above: every row exists, is wired, and does what it says when changed during playback. Tick
    each in PROGRESS.md.
 3. Export/import of settings and presets.
-4. Backup rules (`dataExtractionRules`): include the DataStore file and presets; exclude the library database,
-   waveforms, artwork cache and logs (they are rebuilt).
+4. Backup rules (`dataExtractionRules`): include the settings, the EQ, the presets and `library-backup.json` (playlists,
+   thumbs up, play counts: `03-library-scanner.md` T8); exclude the library database, waveforms, artwork cache and logs
+   (they are rebuilt).
 5. Light and Black themes; "follow system".
 6. The wide-screen layout (rail, list, persistent player panel) on the Galaxy Tab; phone landscape player.
 7. First-run flow polish, every empty and error state, an accessibility pass over the new screens.

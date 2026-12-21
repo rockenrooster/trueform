@@ -93,6 +93,26 @@ class LibraryTreeTest {
             onMain { b.search(word, null) }
             val found = onMain { b.getSearchResult(word, 0, 50, null) }.value!!
             assertTrue("search '$word' found nothing", found.any { it.mediaId.startsWith("track:$trackId@") })
+
+            // "Play …": the song named; and words that match nothing leave the queue as it is
+            fun say(words: String): Pair<Long, Int> {
+                onMain {
+                    b.setMediaItem(MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(words).build()).build())
+                    com.google.common.util.concurrent.Futures.immediateFuture(Unit)
+                }
+                Thread.sleep(1500)
+                var now = -1L to 0
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    now = (g.queue.state.value.current?.trackId ?: -1L) to g.corePlayer.mediaItemCount
+                }
+                return now
+            }
+            val other = level.last { it.mediaMetadata.isPlayable == true }
+            val otherId = other.mediaId.substringAfter("track:").substringBefore("@").toLong()
+            assertEquals(otherId, say(other.mediaMetadata.title.toString()).first)
+            val after = say("zzz nothing is called this")
+            assertEquals(otherId, after.first)
+            assertTrue("the player lost its songs", after.second > 0)
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { b.pause(); b.release() }
         }

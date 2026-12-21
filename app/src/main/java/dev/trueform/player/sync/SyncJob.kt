@@ -97,7 +97,8 @@ object SyncJob {
 
 @UnstableApi
 class SyncJobService : JobService() {
-    private var job: Job? = null
+    /** By job id: the periodic run and "Sync now" may be here together, and each is stopped on its own. */
+    private val jobs = java.util.concurrent.ConcurrentHashMap<Int, Job>()
 
     override fun onStartJob(params: JobParameters): Boolean {
         val g = (application as TrueformApp).graph
@@ -105,9 +106,10 @@ class SyncJobService : JobService() {
             setNotification(params, SyncJob.NOTIFICATION_ID, SyncJob.notification(this, g.sync.conf.serverName),
                 JOB_END_NOTIFICATION_POLICY_REMOVE)
         }
-        job = g.io.launch {
+        jobs[params.jobId] = g.io.launch {
+            val me = coroutineContext[Job]
             try {
-                g.sync.runSync(stopped = { job?.isCancelled == true })
+                g.sync.runSync(stopped = { me?.isCancelled == true })
             } finally {
                 jobFinished(params, false)
             }
@@ -117,7 +119,7 @@ class SyncJobService : JobService() {
 
     /** Told to stop (network gone, time up): "Sync now" tries again; the periodic job comes back by itself. */
     override fun onStopJob(params: JobParameters): Boolean {
-        job?.cancel()
+        jobs.remove(params.jobId)?.cancel()
         return params.jobId == SyncJob.NOW_ID
     }
 }

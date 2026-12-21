@@ -2,7 +2,6 @@ package dev.trueform.player
 
 import android.content.Intent
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,7 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
+import dev.trueform.player.playback.QueueSource
 import dev.trueform.player.settings.S
+import dev.trueform.player.system.Shortcuts
 import dev.trueform.player.ui.AppRoot
 import dev.trueform.player.ui.onboarding.audioPermission
 import dev.trueform.player.ui.onboarding.hasAudioPermission
@@ -49,18 +50,13 @@ class MainActivity : ComponentActivity() {
         }
         // Once: a recreated activity (back from Recents after Android ended the process, a language change) still holds
         // the intent that opened it, and playing that file again replaced whatever had been queued since.
-        if (savedInstanceState == null) handleOpenWith(intent)
+        if (savedInstanceState == null) handle(intent)
         // The Cast framework has to exist while this activity starts, or it misses the moment to resume a session the
         // last process left running on a receiver (seen on the Moto: the speaker played on, the app never re-attached).
         // It reads our options from the manifest (TfCastOptionsProvider).
         if (dev.trueform.player.cast.CastManager.available(this)) runCatching {
             com.google.android.gms.cast.framework.CastContext.getSharedInstance(applicationContext,
                 java.util.concurrent.Executors.newSingleThreadExecutor())
-        }
-        lifecycleScope.launch {
-            g.settings.flow(S.keepScreenOn).collect { on ->
-                if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
         }
         lifecycleScope.launch { g.settings.flow(S.watchMusic).collect { g.watchMediaStore(it && hasAudioPermission(this@MainActivity)) } }
         lifecycleScope.launch {   // "Lock to portrait"; off: follow the phone's own rotation setting
@@ -84,7 +80,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleOpenWith(intent)
+        handle(intent)
     }
 
     override fun onStart() {
@@ -111,10 +107,28 @@ class MainActivity : ComponentActivity() {
 
     private fun rootsMissing(): Boolean = g.library.scanRoots().isEmpty()
 
+    private fun handle(intent: Intent?) {
+        when (intent?.action) {
+            Intent.ACTION_VIEW -> openWith(intent.data ?: return)
+            android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> play(intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty())
+            Shortcuts.SHUFFLE_ALL -> lifecycleScope.launch {
+                val ids = withContext(Dispatchers.IO) { g.library.libraryOrder() }
+                if (ids.isNotEmpty()) { g.controller(); g.queue.play(ids, ids.indices.random(), QueueSource.Songs, shuffle = true) }
+            }
+            Shortcuts.THUMBS_UP -> play(dev.trueform.player.library.SmartList.THUMBS_UP.title)
+            Shortcuts.SEARCH -> g.openSearch.value = true
+        }
+    }
+
+    /** "Play … on TrueForm" (docs/plan/08-bluetooth-system.md T2). */
+    private fun play(words: String) = lifecycleScope.launch {
+        if (!g.playWords(words)) android.widget.Toast.makeText(this@MainActivity,
+            if (words == dev.trueform.player.library.SmartList.THUMBS_UP.title) "No song has a thumbs up yet"
+            else "Nothing in your library matches \u201c$words\u201d", android.widget.Toast.LENGTH_LONG).show()
+    }
+
     /** "Open with TrueForm" (docs/plan/08-bluetooth-system.md T7). */
-    private fun handleOpenWith(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_VIEW) return
-        val uri = intent.data ?: return
+    private fun openWith(uri: android.net.Uri) {
         if (uri.scheme == "trueform") {   // a pairing link from Cloudform's QR code (docs/plan/12-sync.md section 7)
             g.sync.pendingLink.value = uri.toString()
             return

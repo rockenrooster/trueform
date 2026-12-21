@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -466,6 +467,20 @@ private fun SongsTab(ui: PlayerUi, actions: UiActions, toTop: Flow<Unit>) {
     }
 }
 
+/** The picked M3U file as a playlist of its name; what came of it, for the snackbar. */
+private fun importPlaylist(g: AppGraph, ctx: android.content.Context, uri: android.net.Uri): String = runCatching {
+    val file = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Playlist.m3u"
+    if (!file.substringAfterLast('.').lowercase().startsWith("m3u")) return "\"$file\" is not an M3U playlist"
+    // "primary:Music/Lists/x.m3u8": the folder its relative paths start from
+    val base = runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrDefault("").substringAfter(':').substringBeforeLast('/', "")
+    val text = dev.trueform.player.library.M3u.decode(ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() })
+    val name = file.substringBeforeLast('.')
+    val (songs, missing) = g.library.importM3u(name, text, base)
+    if (songs == 0) "None of the songs in \"$name\" are in your library"
+    else "\"$name\": ${plural(songs, "song")}" + if (missing > 0) ", $missing not in your library" else ""
+}.getOrElse { "That playlist can't be read: ${it.message}" }
+
 @Composable
 private fun PlaylistsTab(actions: UiActions, toTop: Flow<Unit>) {
     val g = LocalGraph.current
@@ -474,6 +489,10 @@ private fun PlaylistsTab(actions: UiActions, toTop: Flow<Unit>) {
     val list = playlists ?: return   // the list waits for them: drawn shorter, it would lose the position it restores
     val state = rememberTabList(toTop)
     val before = SmartList.entries.size + 2   // the two titles and the smart lists
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) g.io.launch { actions.snack(importPlaylist(g, ctx, uri)) }
+    }
     FastScrollBox(state, Modifier.fillMaxSize(), label = { i -> list.getOrNull(i - before)?.let { initial(it.name) } }) {
     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = ContentPadding) {
         item { SectionTitle("SMART LISTS") }
@@ -494,6 +513,10 @@ private fun PlaylistsTab(actions: UiActions, toTop: Flow<Unit>) {
         item {
             ListRow("New playlist", "", art = { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(c.accentDim), contentAlignment = Alignment.Center) {
                 Icon(TfIcons.Add, null, tint = c.accent) } }, titleColor = c.accent) { actions.sheet(SheetKind.NewPlaylist(emptyList())) }
+        }
+        item {
+            ListRow("Import a playlist", "An M3U file, also one from your PC", art = { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(c.surface2),
+                contentAlignment = Alignment.Center) { Icon(TfIcons.Download, null, tint = c.textSecondary) } }) { pick.launch(arrayOf("audio/*", "application/*", "text/*")) }
         }
     }
     }
@@ -558,6 +581,8 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
             return@Column
         }
         val state = rememberLazyListState()
+        // a playlist may hold a song twice: the same key for both closed the app
+        val keys = remember(list) { val seen = HashMap<Long, Int>(); list.map { "${it.id}/${seen.merge(it.id, 1, Int::plus)}" } }
         FastScrollBox(state, Modifier.fillMaxSize()) {   // a long playlist or smart list; an album's order has no letters
         LazyColumn(Modifier.fillMaxSize(), state, contentPadding = ContentPadding) {
             item("header") {
@@ -579,11 +604,11 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            items(list, key = { it.id }) { t ->
+            itemsIndexed(list, key = { i, _ -> keys[i] }) { i, t ->
                 SwipeRow(onPlayNext = { g.queue.insertNext(listOf(t.id)) }, onQueue = { g.queue.append(listOf(t.id)) }) {
                     TrackRow(t, t.id == q.current?.trackId, ui, showNumber = dest is Dest.Album,
-                        onLongClick = { actions.sheet(SheetKind.TrackActions(t, playlistId = (dest as? Dest.Playlist)?.id)) }) {
-                        scope.launch { g.controller(); g.queue.play(list.map { it.id }, list.indexOf(t), source) }
+                        onLongClick = { actions.sheet(SheetKind.TrackActions(t, playlistId = (dest as? Dest.Playlist)?.id, at = i)) }) {
+                        scope.launch { g.controller(); g.queue.play(list.map { it.id }, i, source) }
                     }
                 }
             }

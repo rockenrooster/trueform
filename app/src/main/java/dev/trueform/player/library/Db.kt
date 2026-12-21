@@ -80,6 +80,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, VERSI
             track_id INTEGER, path TEXT NOT NULL, PRIMARY KEY(playlist_id, position))""")
         db.execSQL("CREATE TABLE waveforms(track_id INTEGER PRIMARY KEY, version INTEGER NOT NULL, data BLOB NOT NULL)")
         db.execSQL(SHORT_FILES)
+        db.execSQL(UserData.TABLE)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -88,6 +89,11 @@ class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, VERSI
         if (oldVersion < 2) db.execSQL("ALTER TABLE tracks ADD COLUMN thumbs_up_at INTEGER NOT NULL DEFAULT 0")
         // 3: files left out as too short, so a scan does not read them again.
         if (oldVersion < 3) db.execSQL(SHORT_FILES)
+        // 4: what the owner did with songs whose files are gone; and waveforms that outlived their songs go.
+        if (oldVersion < 4) {
+            db.execSQL(UserData.TABLE)
+            db.execSQL("DELETE FROM waveforms WHERE track_id NOT IN (SELECT id FROM tracks)")
+        }
     }
 
     inline fun <T> tx(block: SQLiteDatabase.() -> T): T {
@@ -116,7 +122,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, VERSI
         }
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
 
         /** Files left out by "Ignore tracks shorter than", as they were when read: the scanner skips them while unchanged. */
         private const val SHORT_FILES = "CREATE TABLE short_files(path TEXT PRIMARY KEY, size INTEGER NOT NULL, " +

@@ -77,16 +77,19 @@ class Updater(
         job = scope.launch { checkNow() }
     }
 
-    suspend fun checkNow() {
-        if (currentBuild <= 0) return
+    /** False when GitHub could not be asked. */
+    suspend fun checkNow(): Boolean {
+        if (currentBuild <= 0) return true
         val s = _state.value
-        if (s is UpdateState.Downloading || s is UpdateState.Ready) return
-        try {
+        if (s is UpdateState.Downloading || s is UpdateState.Ready) return true
+        return try {
             val body = http.get("https://api.github.com/repos/$repo/releases/latest", 1 shl 20)
             val r = parseRelease(String(body, Charsets.UTF_8))
             _state.value = if (r != null && r.build > currentBuild) UpdateState.Available(r) else UpdateState.Idle
+            true
         } catch (e: Exception) {
-            Log.i(TAG, "update check failed: ${e.message}")   // offline is normal: no message
+            Log.i(TAG, "update check failed: ${e.message}")   // offline is normal: only "Check now" says so
+            false
         }
     }
 
@@ -275,6 +278,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { context.startActivity(it) }
             }
             PackageInstaller.STATUS_SUCCESS -> Unit   // this process is replaced by the new version
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Unit   // cancelled: the download stays ready, "Install" asks again
             else -> {
                 val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "the installer stopped"
                 (context.applicationContext as? dev.trueform.player.TrueformApp)?.graph?.updater?.installFailed(why)

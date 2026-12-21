@@ -211,6 +211,11 @@ private fun Modifier.trackSwipe(s: TrackSwipe, ui: PlayerUi, trackId: Long?, onC
             s.drag.animateTo(target, spring(dampingRatio = 1f, stiffness = 800f), v.coerceIn(-k, k))
             s.landed = n!!.id
             if (s.side > 0) ui.next() else ui.previousTrack()
+            if (n.id == trackId) {   // the same song again (repeating one song, queued twice): no change of track follows
+                s.drag.snapTo(0f)
+                s.peek = null; s.side = 0; s.landed = null
+                return@launch
+            }
             kotlinx.coroutines.delay(1000)
             if (s.landed == n.id && ui.track?.id != n.id) {   // the track did not change after all: come back
                 s.landed = null
@@ -350,6 +355,7 @@ fun NowPlaying(
     val limitDb = remember { mutableStateOf(0f) }
     var showRemaining by remember { mutableStateOf(true) }
     val sleep by g.sleepTimer.remainingMin.collectAsState()
+    val sleepAtEnd by g.sleepTimer.endOfTrack.collectAsState()
     // the file's lyrics, read when the track changes (the last track's stay until then: no flash of the artwork)
     val lyrics by androidx.compose.runtime.produceState<Lyrics?>(null, t?.id) {
         value = t?.path?.let { p -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Lyrics.read(p) }.getOrNull() } }
@@ -491,7 +497,7 @@ fun NowPlaying(
                         ui.lyricsOn = !ui.lyricsOn
                     }
                     ActionItem(TfIcons.Queue, "Queue", false, accent, item, onClick = onQueue)
-                    ActionItem(TfIcons.Timer, sleep?.let { "$it min" } ?: "Timer", sleep != null, accent, item, onClick = onTimer)
+                    ActionItem(TfIcons.Timer, if (sleepAtEnd) "Track end" else sleep?.let { "$it min" } ?: "Timer", sleep != null, accent, item, onClick = onTimer)
                     ActionItem(TfIcons.More, "More", false, accent, item, onClick = onMore)
                 }
             }

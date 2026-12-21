@@ -130,7 +130,7 @@ fun SearchScreen(ui: PlayerUi, actions: UiActions) {
                     }
                 }
             }
-            if (r.tracks.isEmpty() && r.albums.isEmpty() && r.artists.isEmpty() && r.folders.isEmpty()) item {
+            if (r.isEmpty) item {
                 T("Nothing matches “$text”.", Tf.type.body, c.textSecondary, Modifier.padding(20.dp))
             }
         }

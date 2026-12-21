@@ -918,3 +918,71 @@ The owner asked for the five items left open above. Fixed:
 - Not checked: a phone (no timings: the gain on the main thread is reasoned, not measured), Android Auto or a car's
   Bluetooth browser themselves (the `MediaBrowser` takes the same session path), an upgrade from version 2 of the
   database on a device (the migration is one `CREATE TABLE`; the emulator started empty).
+
+## Follow-up — bugs, optimizations and ideas (2026-12-21)
+
+The owner asked for more optimizations, good ideas and bug fixes. Read in full this time: casting, the second half of
+sync, the player screens, the library lists, the equalizer page, the sheets.
+
+Bugs, reproduced on build 67's code on an emulator first:
+- **A playlist with the same song twice closed the app when opened** (`Key "16" was already used`): rows were keyed by
+  song. Reached by adding a song twice, or saving a queue that holds one twice. Rows are keyed by song and occurrence;
+  adding a song a playlist has already is refused with a word; "Remove from this playlist" takes the row it was opened on.
+- **"Play … on TrueForm" by voice** (Assistant, a car) never played what was said: the words went unread, and the request's
+  empty answer emptied the player. Playing, the song started over (22.8 s to 2.5 s); paused, the queue showed songs and
+  the player held none. Now it plays them (below), and what is not found leaves the queue alone.
+- **Sleep timer, "End of this track"**: on every phone with Google services the next song was heard for a moment (it
+  stopped 67 ms into it): the timer asked whether the player is an ExoPlayer, and there it is Media3's CastPlayer around
+  one. It now stops the phone's own player exactly at the end. Set while paused, it cancelled itself within a second (it
+  asked every second whether the music was paused); a pause keeps it now. The button said "0 min"; it says "Track end".
+- A swipe to the same song (one song on repeat all, or queued twice) left the cover stuck at the edge and the title gone.
+- "Keep the screen on while the player is open" kept it on in the whole app.
+- The equalizer page's meters ran on with the screen off: 308 main-thread wake-ups and 270 ms of CPU in 10 s, now 8 and
+  10 ms, as on any other page.
+- "Go to album" on the album's own page opened it a second time (two Backs to leave).
+
+Bugs found by reading, fixed and not reproduced:
+- "Check now" said "up to date" without a connection (now a JVM test), and when an update was already downloaded.
+  Cancelling Android's install question threw the download away; it stays ready. The APK is copied off the main thread.
+- A full phone closed the app when a cover was cached; ticking a folder in Folders to sync with no room left closed it
+  (a bar of zero width); stopping one of two sync jobs stopped the other.
+
+New:
+- **Playlists, thumbs up and play counts survive** (03-library-scanner.md T8): they hung on rows that go with their files,
+  in a database that is not backed up. A song that goes (deleted, its folder excluded, renamed on the PC) and returns gets
+  them back, also moved, renamed or converted; a copy of a few kilobytes goes with Android's backup to a new phone;
+  Export and Import carry it too. Database version 4.
+- **Search** takes words in any order across title, artists, album and file name ("queen bohemian"), without accents or
+  apostrophes ("bjork", "dont stop", "acdc"), closest names first. It showed the first 50 matches in the order they were
+  scanned. Bluetooth, Android Auto and voice use the same.
+- **"Play …"** finds a playlist, artist, song, album or folder by name; `MEDIA_PLAY_FROM_SEARCH` for Assistant.
+- Notification buttons can be **Shuffle and thumbs up** (Settings › Bluetooth and outputs), so a song can be rated from
+  the lock screen or a car.
+- **Import a playlist** (M3U) in Playlists; export had been there alone. Songs are found by the end of their path, so one
+  made on the PC works.
+- A long press on the app's icon: Shuffle all, Thumbs up, Search. "Go to artist" in a song's menu. "Added to …" when a
+  song goes into a playlist, Undo when a playlist is deleted.
+
+Measured, and mostly not done:
+- Compiling the app as an update installs (a baseline profile with a `.dm` beside the APK; an update installs uncompiled,
+  `status=verify`). Emulator, staging build, 9 cold starts each: not compiled 1266 and 1473 ms, from a profile 1183 ms,
+  everything compiled 1235 ms; scrolling the same in all four (1.5–1.8 ms of main thread a frame). Not worth touching the
+  updater for. A phone may differ; not measured.
+- The audio library (5 MB) is loaded on a background thread now, not while the first screen is built; no difference in the
+  cold start could be measured on the emulator (released code 1541 and 1332 ms, this 1810 and 1267 ms: noise).
+- Faster natural sorting: Songs takes 6 ms for 741 songs and 0.21–0.24 s for 20,000, off the main thread.
+
+Left for the owner: what the plan keeps for them to decide (PLAN.md section 2: widget, crossfade, playback speed, loudness
+of untagged files and so on). New debug commands: `browse --es voice`, `playlist`, `fake` (songs in the database only, to
+time a large library) and `bench`.
+
+- Checked on an emulator (a temporary AVD like `Trueform_API35`, port 5650, the demo library): the released build's data
+  taken over by this one (database 3 to 4), and a version 2 database; three songs taken off the phone, a scan, and
+  brought back in place, moved and renamed: thumbs up, plays and playlist rows back; Android's backup (local transport),
+  uninstall, reinstall, scan: all of it back; Export, the app's data wiped, Import: the same; eight "Play …" requests and
+  the Assistant's intent; the shortcuts; thumbs up given and taken back in the notification; a PC's M3U with four songs
+  (three found, one said to be missing); a song deleted from its menu and brought back; short songs left out and let in
+  again; the bugs above again; `LibraryTreeTest`. The new parts again in the staging build (R8). No crash. JVM tests: 73
+  passed. No call to a list method that only Android 15 has (`reversed`, `removeLast`…) in the compiled code.
+- Not checked: a phone; Assistant and a car themselves (their requests were made by a `MediaBrowser` and an intent); a
+  Chromecast ("End of this track" while casting still stops just after the next song begins); Google's own backup.

@@ -66,6 +66,7 @@ import dev.trueform.player.ui.components.TextBtn
 import dev.trueform.player.ui.components.TfIcons
 import dev.trueform.player.ui.components.TfSlider
 import dev.trueform.player.ui.components.TfSwitch
+import dev.trueform.player.ui.components.plural
 import dev.trueform.player.ui.sheets.SheetKind
 import dev.trueform.player.ui.theme.Tf
 import dev.trueform.player.ui.theme.tfClickable
@@ -97,7 +98,7 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
         scope.launch {
             val msg = withContext(Dispatchers.IO) {
                 runCatching { SettingsIo.import(g, ctx.contentResolver.openInputStream(uri)!!.bufferedReader().readText()) }
-                    .fold({ "Imported $it values." }, { "That file is not a TrueForm export: ${it.message}" })
+                    .fold({ it }, { "That file is not a TrueForm export: ${it.message}" })
             }
             actions.sheet(SheetKind.Message("Import", msg))
         }
@@ -149,7 +150,7 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
             S.importPresets.key -> importPresets.launch(arrayOf("application/json", "*/*"))
             S.clearWaveforms.key -> scope.launch(Dispatchers.IO) { g.waveforms.clear() }
             S.clearArtwork.key -> scope.launch(Dispatchers.IO) { g.artwork.clear() }
-            S.exportSettings.key -> exportSettings.launch("trueform-settings.json")
+            S.exportSettings.key -> exportSettings.launch("trueform-backup.json")
             S.importSettings.key -> importSettings.launch(arrayOf("application/json", "*/*"))
             S.resetAll.key -> actions.sheet(SheetKind.Message("Reset all settings",
                 "Every setting goes back to its default. Your music folders, playlists, equalizer curves and PC pairing are kept.",
@@ -326,17 +327,17 @@ object AppInfo {
     }
 }
 
-/** Settings and presets as one JSON file (docs/plan/09-settings.md, Advanced). */
+/** Settings, presets, playlists, thumbs up and play counts as one JSON file (docs/plan/09-settings.md, Advanced). */
 object SettingsIo {
     fun export(g: AppGraph): String {
         val s = JSONObject()
         for ((k, v) in g.settings.all()) if (!k.startsWith("_")) s.put(k, v)
         return JSONObject().put("trueform", 1).put("settings", s).put("presets", org.json.JSONArray(g.dsp.exportPresets()))
-            .put("eq", g.dsp.state.value.toJson()).toString(1)
+            .put("eq", g.dsp.state.value.toJson()).put("library", g.userData.export()).toString(1)
     }
 
-    /** Applies known keys only; returns how many values were set. */
-    fun import(g: AppGraph, json: String): Int {
+    /** Applies known keys only; says in words what came in. */
+    fun import(g: AppGraph, json: String): String {
         val o = JSONObject(json)
         require(o.optInt("trueform") == 1) { "missing marker" }
         val known = S.all.filter { it.stored }.associateBy { it.key }
@@ -353,8 +354,11 @@ object SettingsIo {
                 else -> Unit
             }
         }
-        o.optJSONArray("presets")?.let { g.dsp.importPresets(it.toString()) }
-        return n
+        val presets = o.optJSONArray("presets")?.let { g.dsp.importPresets(it.toString()) } ?: 0
+        val (lists, songs) = o.optJSONObject("library")?.let { g.userData.import(it) } ?: (0 to 0)
+        return "Imported " + listOfNotNull(plural(n, "setting"), plural(presets, "EQ preset").takeIf { presets > 0 },
+            plural(lists, "playlist").takeIf { lists > 0 }, "thumbs up and play counts for ${plural(songs, "song")}".takeIf { songs > 0 })
+            .joinToString(", ") + "."
     }
 }
 

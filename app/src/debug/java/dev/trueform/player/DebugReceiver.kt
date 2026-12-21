@@ -83,7 +83,8 @@ class DebugReceiver : BroadcastReceiver() {
                 if (ids.isEmpty()) Log.w(TAG, "nothing in the library at $path") else g.queue.play(ids, 0, source)
             }
             // Bluetooth and Android Auto, through a real MediaBrowser: --es id <node> (the root's children when none),
-            // --es search <text>, --es play <id> or --es add <id> ("track:<id>@<context>"); logs the items and the time
+            // --es search <text>, --es play <id> or --es add <id> ("track:<id>@<context>"), --es voice <words> ("play …",
+            // as Assistant and Android Auto send it); logs the items and the time
             "browse" -> {
                 val token = androidx.media3.session.SessionToken(g.app, android.content.ComponentName(g.app, PlaybackService::class.java))
                 val b = androidx.media3.session.MediaBrowser.Builder(g.app, token).buildAsync().await()
@@ -92,7 +93,13 @@ class DebugReceiver : BroadcastReceiver() {
                     val search = i.getStringExtra("search")
                     val play = i.getStringExtra("play")
                     val add = i.getStringExtra("add")
+                    val voice = i.getStringExtra("voice")
                     val items = when {
+                        voice != null -> {
+                            b.setMediaItem(MediaItem.Builder().setRequestMetadata(
+                                MediaItem.RequestMetadata.Builder().setSearchQuery(voice).build()).build())
+                            b.prepare(); b.play(); delay(1500); emptyList()
+                        }
                         search != null -> { b.search(search, null).await(); b.getSearchResult(search, 0, 500, null).await().value.orEmpty() }
                         play != null -> { b.setMediaItem(MediaItem.Builder().setMediaId(play).build()); delay(1500); emptyList() }
                         add != null -> { b.addMediaItem(MediaItem.Builder().setMediaId(add).build()); delay(1500); emptyList() }
@@ -103,6 +110,27 @@ class DebugReceiver : BroadcastReceiver() {
                 } finally {
                     b.release()
                 }
+            }
+            // a playlist of these songs, in this order: --es name <name> --es ids 3,3,5
+            "playlist" -> withContext(Dispatchers.IO) {
+                val id = g.library.createPlaylist(i.getStringExtra("name") ?: "Test", (i.getStringExtra("ids") ?: "").split(',').mapNotNull { it.trim().toLongOrNull() })
+                Log.i(TAG, "playlist $id: ${g.library.playlistTracks(id).size} songs")
+            }
+            // --ei n 20000: that many songs that exist only in the database (the next scan drops them), to time the lists
+            "fake" -> withContext(Dispatchers.IO) { fakeLibrary(g, i.getIntExtra("n", 20000)) }
+            // the lists' queries, median of 5 runs each
+            "bench" -> withContext(Dispatchers.IO) {
+                fun time(name: String, f: () -> Int): String {
+                    var n = 0
+                    val ms = List(5) { val t = System.nanoTime(); n = f(); (System.nanoTime() - t) / 1e6 }.sorted()[2]
+                    return "$name %.1f ms ($n)".format(ms)
+                }
+                val q = i.getStringExtra("q") ?: "love"
+                Log.i(TAG, "bench: " + listOf(
+                    time("songs") { g.library.allTracks().size }, time("albums") { g.library.albums().size },
+                    time("artists") { g.library.artists().size }, time("order") { g.library.libraryOrder().size },
+                    time("search '$q'") { g.library.search(q).let { it.tracks.size + it.albums.size + it.artists.size + it.folders.size } },
+                ).joinToString(", "))
             }
             // tracksUnder and libraryOrder (one query) against a walk of children(), the way they were made before
             "check_order" -> withContext(Dispatchers.IO) {
@@ -293,6 +321,27 @@ class DebugReceiver : BroadcastReceiver() {
             .put("sleepMin", g.sleepTimer.remainingMin.value ?: -1).put("castBase", g.cast?.server?.baseUrl ?: "")
         Log.i("TFSTATE", o.toString())
         return o.toString()
+    }
+
+    private fun fakeLibrary(g: AppGraph, n: Int) {
+        val words = ("Love Night Fire River Golden Shadow Dream Électrique Björk Señor Naïve Heart Stone Winter Summer Rain Dance Blue " +
+            "Silver Ghost Road Ocean Star Moon Light Dark City Wild Broken Honey Paper Glass Echo Velvet Thunder Quiet").split(' ')
+        val r = java.util.Random(1)
+        fun name(k: Int) = List(k) { words[r.nextInt(words.size)] }.joinToString(" ")
+        g.db.tx {
+            for (a in 0 until n / 12) {
+                val artist = name(2) + if (a % 3 == 0) " ${a % 40}" else ""
+                val album = name(2)
+                execSQL("INSERT INTO folders(path, name, depth, tracks_direct, tracks_total, dfs_order) VALUES (?, ?, 0, 12, 12, ?)",
+                    arrayOf<Any>("/fake/$a", "$artist - $album", 100_000 + a))
+                val folder = compileStatement("SELECT last_insert_rowid()").simpleQueryForLong()
+                for (t in 1..12) insert("tracks", null, dev.trueform.player.library.Db.values("path" to "/fake/$a/$t.flac", "folder_id" to folder,
+                    "file_name" to "%02d %s.flac".format(t, name(2)), "size" to 1L, "mtime" to 1L, "title" to name(3), "artist" to artist, "album" to album,
+                    "track_no" to t, "duration_ms" to 200_000L, "codec" to "flac", "meta_state" to 1, "date_added" to 1L))
+            }
+        }
+        g.db.changed(dev.trueform.player.library.Db.Group.TRACKS, dev.trueform.player.library.Db.Group.FOLDERS)
+        Log.i(TAG, "fake: ${g.library.trackCount()} songs")
     }
 
     private companion object {

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.io.File
+import java.lang.ref.SoftReference
 import kotlin.math.pow
 
 /** Queries over the library (docs/plan/03-library-scanner.md T4). Flows re-run when their tables change. */
@@ -132,7 +133,8 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE $albumKeySql = ?", key, map = Db::track)
             .sortedWith(compareBy<Track>({ it.discNo }, { it.trackNo }).thenComparator { a, b -> NaturalOrder.compare(a.fileName, b.fileName) })
 
-    fun album(key: String): Album? = albums().firstOrNull { it.key == key }
+    /** The key of a song's album, as [albumKeySql] makes it. */
+    fun albumKey(t: Track): String = t.album + '\u001f' + t.albumArtist.ifEmpty { "f:${t.folderId}" }
 
     fun artists(): List<Artist> = db.query(
         """SELECT CASE WHEN album_artist != '' THEN album_artist ELSE artist END AS a, COUNT(DISTINCT album), COUNT(*), MIN(id)
@@ -164,30 +166,27 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
 
     // --- search ----------------------------------------------------------------------------------------------------
 
-    data class SearchResult(val tracks: List<Track>, val albums: List<Album>, val artists: List<Artist>, val folders: List<Folder>)
+    data class SearchResult(val tracks: List<Track>, val albums: List<Album>, val artists: List<Artist>, val folders: List<Folder>) {
+        val isEmpty get() = tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && folders.isEmpty()
+    }
 
-    // ponytail: LIKE scan, fine to ~100k rows; switch to FTS4 if search lags
     /** [search] again when the library changes: a song deleted from the results leaves them. */
     fun searchFlow(text: String): Flow<SearchResult> = watch(Db.Group.TRACKS, Db.Group.FOLDERS) { search(text) }
 
-    fun search(text: String, limit: Int = 50): SearchResult {
-        val q = text.trim()
-        if (q.isEmpty()) return SearchResult(emptyList(), emptyList(), emptyList(), emptyList())
-        val tracks = searchTracks(q, limit)
-        val ql = q.lowercase()
-        val albums = albums().filter { it.title.lowercase().contains(ql) || it.artist.lowercase().contains(ql) }.take(limit)
-        val artists = artists().filter { it.name.lowercase().contains(ql) }.take(limit)
-        val folders = db.query("SELECT ${Db.FOLDER_COLUMNS} FROM folders WHERE name LIKE ? ESCAPE '\\' AND tracks_total > 0 LIMIT $limit",
-            "%${like(q)}%", map = Db::folder)
-        return SearchResult(tracks, albums, artists, folders)
-    }
+    fun search(text: String): SearchResult = searchIndex().search(text)
 
-    /** The songs of [search] alone (Bluetooth and Android Auto search): no albums and artists made from the whole library. */
-    fun searchTracks(text: String, limit: Int = 50): List<Track> {
-        val q = text.trim()
-        if (q.isEmpty()) return emptyList()
-        return db.query("""SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE title LIKE ?1 ESCAPE '\' OR artist LIKE ?1 ESCAPE '\'
-            OR album LIKE ?1 ESCAPE '\' OR file_name LIKE ?1 ESCAPE '\' LIMIT $limit""", "%${like(q)}%", map = Db::track)
+    /** The last index and the state of the library it was made from; let go when memory runs short. */
+    private var searched: Pair<Long, SoftReference<SearchIndex>>? = null
+
+    /** Made once per state of the library, not at every letter typed. */
+    @Synchronized
+    private fun searchIndex(): SearchIndex {
+        val state = db.changes(Db.Group.TRACKS).value + db.changes(Db.Group.FOLDERS).value
+        searched?.let { (made, ref) -> if (made == state) ref.get()?.let { return it } }
+        val index = SearchIndex(db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks", map = Db::track), albums(), artists(),
+            db.query("SELECT ${Db.FOLDER_COLUMNS} FROM folders WHERE tracks_total > 0", map = Db::folder))
+        searched = state to SoftReference(index)
+        return index
     }
 
     // --- playback info ---------------------------------------------------------------------------------------------
@@ -328,24 +327,39 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         db.changed(Db.Group.PLAYLISTS)
     }
 
-    fun deletePlaylist(id: Long) {
+    /** Answers what puts it back as it was (Undo). */
+    fun deletePlaylist(id: Long): () -> Unit {
+        val row = db.query("SELECT name, created_at FROM playlists WHERE id = ?", id) {
+            Db.values("id" to id, "name" to it.getString(0), "created_at" to it.getLong(1))
+        }
+        val entries = db.query("SELECT position, track_id, path FROM playlist_entries WHERE playlist_id = ?", id) {
+            Db.values("playlist_id" to id, "position" to it.getLong(0), "track_id" to if (it.isNull(1)) null else it.getLong(1), "path" to it.getString(2))
+        }
         db.tx {
             delete("playlist_entries", "playlist_id = ?", arrayOf(id.toString()))
             delete("playlists", "id = ?", arrayOf(id.toString()))
         }
         db.changed(Db.Group.PLAYLISTS)
+        return {
+            db.tx {
+                for (r in row) insert("playlists", null, r)
+                for (e in entries) insert("playlist_entries", null, e)
+            }
+            db.changed(Db.Group.PLAYLISTS)
+        }
     }
 
-    fun addToPlaylist(id: Long, trackIds: List<Long>) {
+    /** Adds the songs the playlist does not hold yet; answers how many those were. */
+    fun addToPlaylist(id: Long, trackIds: List<Long>): Int {
         val byId = tracks(trackIds)
+        val there = db.query("SELECT track_id FROM playlist_entries WHERE playlist_id = ?", id) { it.getLong(0) }.toSet()
+        val add = trackIds.filter { it !in there }.mapNotNull { byId[it] }
         db.tx {
             var pos = (db.long("SELECT MAX(position) FROM playlist_entries WHERE playlist_id = ?", id) ?: -1L) + 1
-            for (t in trackIds) {
-                val tr = byId[t] ?: continue
-                insert("playlist_entries", null, Db.values("playlist_id" to id, "position" to pos++, "track_id" to t, "path" to tr.path))
-            }
+            for (t in add) insert("playlist_entries", null, Db.values("playlist_id" to id, "position" to pos++, "track_id" to t.id, "path" to t.path))
         }
         db.changed(Db.Group.PLAYLISTS)
+        return add.size
     }
 
     /** Replaces a playlist's entries (after a reorder or removal in the UI). */
@@ -367,16 +381,13 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
             WHERE track_id IS NULL OR track_id NOT IN (SELECT id FROM tracks)""")
     }
 
-    /** M3U/M3U8 import: entries resolved against the playlist's folder, matched to library tracks. */
-    fun importM3u(file: File): Long {
-        val base = file.parentFile
-        val ids = file.readLines(Charsets.UTF_8).asSequence()
-            .map { it.trim().removePrefix("﻿") }
-            .filter { it.isNotEmpty() && !it.startsWith("#") }
-            .map { line -> val f = File(line.replace('\\', '/')); if (f.isAbsolute) f else File(base, line.replace('\\', '/')) }
-            .mapNotNull { trackByPath(it.canonicalPath)?.id ?: trackByPath(it.absolutePath)?.id }
-            .toList()
-        return createPlaylist(file.nameWithoutExtension, ids)
+    /** A playlist from an M3U file ([M3u.resolve]); answers how many songs it got and how many the library lacks. */
+    fun importM3u(name: String, text: String, base: String): Pair<Int, Int> {
+        val ids = db.query("SELECT path, id FROM tracks") { it.getString(0) to it.getLong(1) }.toMap()
+        val found = M3u.resolve(text, base, ids.keys)
+        val songs = found.mapNotNull { ids[it] }
+        if (songs.isNotEmpty()) createPlaylist(name, songs)
+        return songs.size to found.size - songs.size
     }
 
     fun exportM3u(id: Long, target: File) {

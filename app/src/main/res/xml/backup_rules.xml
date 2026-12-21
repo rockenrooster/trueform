@@ -3,4 +3,5 @@
     <include domain="sharedpref" path="settings.xml" />
     <include domain="file" path="eq.json" />
     <include domain="file" path="presets.json" />
+    <include domain="file" path="library-backup.json" />
 </full-backup-content>

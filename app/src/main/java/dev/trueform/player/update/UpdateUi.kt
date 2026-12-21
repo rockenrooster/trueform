@@ -58,7 +58,9 @@ object UpdateUi {
         val s by g.updater.state.collectAsState()
         val r = releaseOf(s)
         // "Download and install": the installer starts as soon as the verified file is there
-        LaunchedEffect(s) { (s as? UpdateState.Ready)?.let { ready -> context.activity()?.let { Installer.install(it, ready.file) } } }
+        // off the main thread: it copies the whole APK
+        fun install(ready: UpdateState.Ready) = context.activity()?.let { a -> g.io.launch { Installer.install(a, ready.file) } }
+        LaunchedEffect(s) { (s as? UpdateState.Ready)?.let { install(it) } }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             T(r?.title ?: "Updates", Tf.type.title)
             if (r == null) {
@@ -78,9 +80,7 @@ object UpdateUi {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 when (st) {
                     is UpdateState.Downloading -> Unit
-                    is UpdateState.Ready -> PillButton("Install", null, primary = true) {
-                        context.activity()?.let { Installer.install(it, st.file) }
-                    }
+                    is UpdateState.Ready -> PillButton("Install", null, primary = true) { install(st) }
                     is UpdateState.Failed -> PillButton("Try again", null, primary = true) { g.updater.download(r) }
                     else -> PillButton("Download and install", null, primary = true) { g.updater.download(r) }
                 }
@@ -102,9 +102,10 @@ object UpdateUi {
             return true
         }
         g.io.launch {
-            g.updater.checkNow()
+            val asked = g.updater.checkNow()
             withContext(Dispatchers.Main) {
-                if (g.updater.state.value is UpdateState.Available) actions.sheet(SheetKind.Update)
+                if (releaseOf(g.updater.state.value) != null) actions.sheet(SheetKind.Update)
+                else if (!asked) actions.sheet(SheetKind.Message("Updates", "Can't reach GitHub. Check the connection and try again."))
                 else actions.sheet(SheetKind.Message("Updates", "TrueForm is up to date (build ${BuildConfig.BUILD_NUMBER})."))
             }
         }

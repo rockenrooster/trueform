@@ -23,6 +23,7 @@ import dev.trueform.player.library.Db
 import dev.trueform.player.library.LibraryRepo
 import dev.trueform.player.library.Scanner
 import dev.trueform.player.library.Track
+import dev.trueform.player.library.UserData
 import dev.trueform.player.playback.DspAudioSink
 import dev.trueform.player.playback.PlaybackService
 import dev.trueform.player.playback.PlayerFactory
@@ -43,6 +44,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -57,7 +60,9 @@ class AppGraph(val app: Application) {
     val settings = Settings(app)
     val db by lazy { Db(app) }
     val library by lazy { LibraryRepo(db, settings) }
-    val scanner by lazy { Scanner(app, db, library, settings, io).also { it.onReread = { artwork.forgetMemory() } } }
+    /** Playlists, thumbs up and play counts beyond the files they belong to, and their copy for Android's backup. */
+    val userData by lazy { UserData(library, java.io.File(app.filesDir, "library-backup.json")) }
+    val scanner by lazy { Scanner(app, db, library, settings, userData, io).also { it.onReread = { artwork.forgetMemory() } } }
     val artwork by lazy { Artwork(app, library, settings) }
     val dsp by lazy { DspController(app, settings, main) }
     val localDsp by lazy { DspChain { dsp.params } }
@@ -70,7 +75,10 @@ class AppGraph(val app: Application) {
     val outputs by lazy {
         OutputRoutes(app) { key, label -> dsp.switchRoute(key, label, settings[S.eqPerOutput]) }.also { it.start() }
     }
-    val sleepTimer by lazy { SleepTimer(main, { corePlayer }) { settings[S.sleepFade] } }
+    val sleepTimer by lazy { SleepTimer(main, { corePlayer }, { exoPlayer.takeIf { cast?.isRemote != true } }) { settings[S.sleepFade] } }
+
+    /** The launcher's "Search" shortcut: the app opens its search page and turns this off again. */
+    val openSearch = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     /** Music sync with Cloudform on the PC (docs/plan/12-sync.md). */
     val sync by lazy {
@@ -94,7 +102,18 @@ class AppGraph(val app: Application) {
     // Start-up disk work off the main thread, so creating the player finds it done (StrictMode measured ~0.5 s of
     // main-thread reads on the Moto: the Play services check, the database, the saved queue and its tracks).
     private val castAvailable = io.async { CastManager.available(app) }
-    private var savedQueue: Deferred<Pair<ResumeStore.Saved, Map<Long, Track>>?>? = io.async { db.writableDatabase; queue.readSaved() }
+    private var savedQueue: Deferred<Pair<ResumeStore.Saved, Map<Long, Track>>?>? = io.async { db.writableDatabase; userData.restoreIfNew(); queue.readSaved() }
+    init {
+        io.launch { dev.trueform.player.audio.NativeCheck.loaded }   // the audio library, 5 MB, before the player's creation asks for it
+        io.launch { runCatching { dev.trueform.player.system.Shortcuts.publish(app) } }
+        io.launch {   // a minute after the last change (a song played, a thumbs up, a playlist edited, a scan)
+            savedQueue?.join()   // a new library takes the copy in before it is written again
+            combine(db.changes(Db.Group.TRACKS), db.changes(Db.Group.PLAYLISTS)) { a, b -> a + b }.collectLatest {
+                delay(60_000)
+                runCatching { userData.save() }.onFailure { e -> Log.w("TFKEEP", "the copy was not written", e) }
+            }
+        }
+    }
 
     /** Chromecast, where Google Play services exists (docs/plan/07-chromecast.md T1); null elsewhere, nothing touched. */
     val cast: CastManager? by lazy { if (kotlinx.coroutines.runBlocking { castAvailable.await() }) CastManager(this) else null }
@@ -204,6 +223,27 @@ class AppGraph(val app: Application) {
             if (t.id in folderIds) queue.play(folderIds, folderIds.indexOf(t.id),
                 dev.trueform.player.playback.QueueSource.Folder(t.folderId, false, t.folderId))
             else queue.play(listOf(t.id), 0, dev.trueform.player.playback.QueueSource.Mixed)
+        }
+        return true
+    }
+
+    /**
+     * "Play …" in words, by voice or from a launcher shortcut; without words it goes on with the queue, or shuffles
+     * everything when there is none. False when nothing matches (the queue stays). Main thread.
+     */
+    suspend fun playWords(words: String, playWhenReady: Boolean = true): Boolean {
+        controller()
+        val p = corePlayer
+        val blank = words.isBlank()
+        if (!blank || queue.state.value.isEmpty) {
+            val (ids, index, source) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                if (blank) library.libraryOrder().takeIf { it.isNotEmpty() }?.let { Triple(it, it.indices.random(), dev.trueform.player.playback.QueueSource.Songs) }
+                else dev.trueform.player.playback.LibraryTree(app, library).resolveWords(words)
+            } ?: return false
+            queue.play(ids, index, source, shuffle = if (blank) true else null, playWhenReady = playWhenReady)
+        } else if (playWhenReady) {
+            if (p.playbackState == Player.STATE_IDLE) p.prepare()
+            p.play()
         }
         return true
     }

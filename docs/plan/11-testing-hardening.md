@@ -84,6 +84,8 @@ owner. Measure before optimising.
    more than 20 MB between two samples 30 minutes apart).
 7. **Baseline profile** (only if the cold-start or scroll budget is missed): add `profileinstaller` and a generated
    baseline profile for start-up and library scrolling.
+   Measured on 2026-12-21 (PROGRESS.md): on the emulator an app compiled at install starts and scrolls no faster than one
+   that is not, so there is none. To be measured on a phone before it is thought about again.
 8. **Release build review**: R8 on, no debug hooks in the release manifest (`aapt2 dump xmltree`), no logging of
    file paths at info level, the exported components are exactly: the activity, the playback service, the artwork
    provider, the Bluetooth receiver.

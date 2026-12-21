@@ -117,7 +117,8 @@ class Nav {
     /** Entries opened from the expanded player: popping them opens the player again. */
     val fromPlayer = HashSet<Dest>()
     val top get() = stack.last()
-    fun push(d: Dest) { forward = true; gesture = false; stack.add(d) }   // also opened while a gesture's page settles
+    /** Also opened while a gesture's page settles. The page shown already ("Go to album" on the album) is not opened twice. */
+    fun push(d: Dest) { if (d == top) return; forward = true; gesture = false; stack.add(d) }
     fun pop(): Boolean {
         if (stack.size <= 1) return false
         forward = false
@@ -185,6 +186,9 @@ private fun Main(g: AppGraph) {
         }
     }
     LaunchedEffect(Unit) { g.sync.pendingLink.collect { if (it != null && nav.top != Dest.Sync) nav.push(Dest.Sync) } }
+    LaunchedEffect(Unit) {   // the launcher's "Search" shortcut
+        g.openSearch.collect { if (it) { g.openSearch.value = false; sheet = null; expand.snapTo(0f); if (nav.top != Dest.Search) nav.push(Dest.Search) } }
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) {   // a crash last time: offer the report once (docs/plan/11-testing-hardening.md hardening 1)
         val f = dev.trueform.player.system.Logs.crashFile(context)
@@ -284,6 +288,10 @@ private fun Main(g: AppGraph) {
         // Wide screens (tablets, docked or landscape): the library and a player panel that stays open (04-ui-ux.md)
         val panel = minOf(480.dp, maxWidth * 0.42f)
         val wide = maxWidth >= 840.dp && maxHeight >= 600.dp && ui.hasMedia && ui.track != null   // not a phone on its side
+        val keepOn by g.settings.flow(S.keepScreenOn).collectAsState(g.settings[S.keepScreenOn])
+        val stayOn = keepOn && (playerOpen || wide)
+        val view = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.DisposableEffect(stayOn) { view.keepScreenOn = stayOn; onDispose { view.keepScreenOn = false } }
         Row(Modifier.fillMaxSize()) {
         // not drawn while the open player covers it, and not offered to accessibility (TalkBack would reach hidden rows,
         // and any accessibility service, a launcher's gestures included, makes Compose compare these nodes on changes)
