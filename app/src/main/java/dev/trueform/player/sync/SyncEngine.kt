@@ -15,6 +15,7 @@ import dev.trueform.player.sync.SyncPlanner.Kind
 import dev.trueform.player.sync.SyncPlanner.Local
 import dev.trueform.player.sync.SyncPlanner.Remote
 import dev.trueform.player.sync.SyncPlanner.Step
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -27,6 +28,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -286,6 +288,14 @@ class SyncEngine(
         _state.update { it.copy(problem = p, problemText = text) }
     }
 
+    private fun unreachable() = "Can't reach ${conf.serverName.ifBlank { "the PC" }}."
+
+    /** Whatever nobody foresaw: a problem on the Sync page and a line in the log. It closed the app. */
+    private fun trouble(e: Exception): String {
+        Log.w(TAG, "sync", e)
+        return "Sync stopped: ${e.message ?: e.javaClass.simpleName}".also { fail(Problem.OTHER, it) }
+    }
+
     /** One sync: the PC's changes in, copies placed, decisions listed. [stopped]: the job was told to stop. */
     suspend fun runSync(stopped: () -> Boolean = { false }) = withContext(Dispatchers.IO) {
         if (!conf.paired) return@withContext
@@ -293,6 +303,7 @@ class SyncEngine(
             lastStart = System.currentTimeMillis()
             _state.update { it.copy(running = true, doing = "Checking for changes", progress = null, problem = null, problemText = "") }
             var changedFiles = 0
+            val plans = HashMap<Long, List<Step>>()   // of the libraries where nothing had to be done
             try {
                 if (android.os.Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
                     fail(Problem.NO_ACCESS, "TrueForm needs All files access to keep your music in step.")
@@ -312,7 +323,7 @@ class SyncEngine(
                     if (p == null) { changedFiles += gone(lib); continue }   // removed on the PC, or no longer this account's
                     if (!p.online) continue
                     fetch(lib)
-                    changedFiles += apply(db.library(lib.id) ?: continue, stopped)
+                    changedFiles += apply(db.library(lib.id) ?: continue, stopped, plans)
                 }
                 if (!stopped() && _state.value.problem == null) {
                     conf.lastSync = System.currentTimeMillis()
@@ -322,10 +333,14 @@ class SyncEngine(
                 if (e.code == "music_sync_off") fail(Problem.OFF, e.message ?: "Music sync is off on the PC.")
                 else fail(Problem.OTHER, e.message ?: "The PC refused.")
             } catch (e: IOException) {
-                fail(Problem.UNREACHABLE, "Can't reach ${conf.serverName.ifBlank { "the PC" }}.")
+                fail(Problem.UNREACHABLE, unreachable())
                 Log.i(TAG, "unreachable", e)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                trouble(e)
             } finally {
-                recount()
+                recount(plans)
                 _state.update { it.copy(running = false, doing = "", progress = null) }
                 if (changedFiles > 0) scanner.request()
             }
@@ -353,11 +368,11 @@ class SyncEngine(
         }
     }
 
-    /** The syncable files in a phone folder: audio, and artwork in a folder that holds audio. */
-    private fun walk(root: File): Map<String, Disk> {
+    /** The syncable files in a phone folder: audio, and artwork in a folder that holds audio; folders it can't list go to [unlisted]. */
+    private fun walk(root: File, unlisted: HashSet<String>): Map<String, Disk> {
         val all = HashMap<String, Disk>()
         fun visit(dir: File, rel: String) {
-            for (f in dir.listFiles() ?: return) {
+            for (f in dir.listFiles() ?: run { if (dir.exists()) unlisted += rel; return }) {
                 if (f.name.startsWith(".")) continue
                 val r = if (rel.isEmpty()) f.name else "$rel/${f.name}"
                 if (f.isDirectory) visit(f, r)
@@ -384,11 +399,19 @@ class SyncEngine(
         val root = File(lib.folder)
         if (!root.isDirectory || !root.canRead()) return null   // an SD card out, say: nothing here counts as deleted
         if (foreign(root) != null) return null
-        return SyncPlanner.plan(db.remote(lib.id), db.local(lib.id), walk(root)) { SyncPlanner.chosen(SyncPlanner.key(lib.id, it), rules) }
+        val unlisted = HashSet<String>()
+        val disk = walk(root, unlisted)
+        if ("" in unlisted) return null
+        val steps = SyncPlanner.plan(db.remote(lib.id), db.local(lib.id), disk) { SyncPlanner.chosen(SyncPlanner.key(lib.id, it), rules) }
+        // nor what is in a folder that can't be listed right now: its files are left as they are
+        val places = unlisted.mapTo(HashSet()) { "/$it" }
+        return if (places.isEmpty()) steps else steps.filterNot { s ->
+            Scanner.under("/${s.path}", places) || (s is Step.Move && Scanner.under("/${s.from.path}", places))
+        }
     }
 
-    /** Applies one library's plan; answers how many files changed here. */
-    private fun apply(lib: SyncDb.Lib, stopped: () -> Boolean): Int {
+    /** Applies one library's plan; answers how many files changed here. A plan with nothing to do goes to [plans]. */
+    private fun apply(lib: SyncDb.Lib, stopped: () -> Boolean, plans: HashMap<Long, List<Step>>): Int {
         val root = File(lib.folder)
         if (!root.isDirectory) root.mkdirs()
         foreign(root)?.let {
@@ -464,6 +487,7 @@ class SyncEngine(
         if (downloads.isNotEmpty()) log("${lib.name}: ${downloads.size} copied from the PC")
         // Every download done: what is left in tmp belongs to files that changed on the PC meanwhile
         File(root, ".trueform/tmp").listFiles()?.forEach { it.delete() }
+        if (adopt.isEmpty() && downloads.isEmpty() && steps.none { it is Step.Move } && (removals.isEmpty() || (holdPc && removals.all { it.fromPc }))) plans[lib.id] = steps
         return changed
     }
 
@@ -555,14 +579,16 @@ class SyncEngine(
         }
     }
 
-    /** Counts and decisions from what is known, without the PC. */
-    private fun recount() {
+    /** Counts and decisions from what is known, without the PC. [plans]: made moments ago, so those folders are not walked again. */
+    private fun recount(plans: Map<Long, List<Step>> = emptyMap()) = try { count(plans) } catch (e: Exception) { trouble(e); Unit }
+
+    private fun count(plans: Map<Long, List<Step>>) {
         val rules = db.rules()
         val decisions = ArrayList<Decision>()
         var synced = 0; var syncedB = 0L; var waiting = 0; var waitingB = 0L; var phoneOnly = 0; var phoneOnlyB = 0L
         val libs = db.libraries()
         for (lib in libs) {
-            val steps = planFor(lib, rules) ?: continue
+            val steps = plans[lib.id] ?: planFor(lib, rules) ?: continue
             val locals = db.local(lib.id).values
             val decided = steps.filterIsInstance<Step.Decide>().mapTo(HashSet()) { it.path }   // waiting for a decision: not in sync
             for (l in locals) when {
@@ -593,7 +619,8 @@ class SyncEngine(
 
     // --- decisions (docs/plan/12-sync.md section 2) ----------------------------------------------------------------------
 
-    private fun lib(id: Long) = db.library(id) ?: throw IOException("That library isn't synced any more.")
+    private fun lib(id: Long) = db.library(id) ?: throw LibraryGone()
+    private class LibraryGone : Exception(GONE_LIBRARY)
 
     /** "Send to PC": the PC gets the phone's file at the same path (a changed one replaces the PC's, which goes to its Trash). */
     suspend fun sendToPc(ds: List<Decision>): String? = withContext(Dispatchers.IO) {
@@ -601,10 +628,11 @@ class SyncEngine(
             var err: String? = null
             ds.forEachIndexed { i, d ->
                 if (err != null) return@forEachIndexed
-                val lib = lib(d.library)
-                val f = File(lib.folder, d.path)
                 busy("Sending to the PC", Progress(i, ds.size, 0, 0, d.path))
                 try {
+                    val lib = db.library(d.library)
+                    if (lib == null) { err = GONE_LIBRARY; return@forEachIndexed }
+                    val f = File(lib.folder, d.path)
                     val sha = sha256(f)
                     val replaces = d.remote?.sha?.takeIf { d.kind == Kind.CHANGED }
                     val sent = try {
@@ -619,8 +647,14 @@ class SyncEngine(
                     }
                 } catch (e: SyncApi.HttpError) {
                     err = if (e.code == "exists") "${d.path}: a different file is already there on the PC." else e.message
+                } catch (e: FileNotFoundException) {
+                    err = "${d.path} isn't on this phone any more."
                 } catch (e: IOException) {
-                    err = "Can't reach ${conf.serverName.ifBlank { "the PC" }}."
+                    err = unreachable()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    err = trouble(e)
                 }
             }
             recount()
@@ -679,12 +713,17 @@ class SyncEngine(
             var err: String? = null
             for ((libId, group) in ds.groupBy { it.library }) {
                 val items = group.mapNotNull { d -> (d.local?.sha ?: d.remote?.sha)?.let { d.path to it } }
+                val refused = ArrayList<Pair<String, String>>()
+                val before = trashed.size
                 try {
-                    val r = api.delete(libId, items)
-                    for ((p, id) in r.trashed) { trashed += id; db.dropLocal(libId, p); db.dropRemote(libId, p) }
-                    if (r.refused.isNotEmpty()) err = refusal(r.refused)
-                    log("Deleted ${r.trashed.size} ${if (r.trashed.size == 1) "file" else "files"} on the PC")
-                } catch (e: SyncApi.HttpError) { err = e.message } catch (e: IOException) { err = "Can't reach ${conf.serverName.ifBlank { "the PC" }}." }
+                    api.delete(libId, items) { r ->
+                        for ((p, id) in r.trashed) { trashed += id; db.dropLocal(libId, p); db.dropRemote(libId, p) }
+                        refused += r.refused
+                    }
+                    if (refused.isNotEmpty()) err = refusal(refused)
+                } catch (e: SyncApi.HttpError) { err = e.message } catch (e: IOException) { err = unreachable() } catch (e: CancellationException) { throw e
+                } catch (e: Exception) { err = trouble(e) }
+                (trashed.size - before).let { n -> log("Deleted $n ${if (n == 1) "file" else "files"} on the PC") }
             }
             recount()
             err
@@ -722,8 +761,14 @@ class SyncEngine(
                 block(); null
             } catch (e: SyncApi.HttpError) {
                 e.message
+            } catch (e: LibraryGone) {
+                e.message
             } catch (e: IOException) {
-                "Can't reach ${conf.serverName.ifBlank { "the PC" }}."
+                unreachable()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                trouble(e)
             }
             recount()
             _state.update { it.copy(progress = null) }
@@ -780,7 +825,7 @@ class SyncEngine(
         var count = 0
         val err = mutex.withLock {
             var err: String? = null
-            for (p in paths) {
+            for (p in paths) try {
                 val at = locate(p)
                 if (at == null) {   // not a synced folder: an ordinary delete
                     count += deleteTree(File(p))
@@ -790,19 +835,25 @@ class SyncEngine(
                 val locals = db.local(lib.id).values.filter { rel.isEmpty() || it.path == rel || it.path.startsWith("$rel/") }
                 if (alsoPc) {
                     val synced = locals.filter { !it.phoneOnly }
+                    val refused = ArrayList<Pair<String, String>>()
+                    val before = trashed.size
                     try {
-                        val r = if (synced.isEmpty()) SyncApi.Deleted(emptyList(), emptyList())
-                            else api.delete(lib.id, synced.map { it.path to it.sha })
-                        for ((rp, id) in r.trashed) {
-                            trashed += id
-                            if (File(lib.folder, rp).delete()) count++
-                            db.dropLocal(lib.id, rp); db.dropRemote(lib.id, rp)
+                        api.delete(lib.id, synced.map { it.path to it.sha }) { r ->
+                            for ((rp, id) in r.trashed) {
+                                trashed += id
+                                if (File(lib.folder, rp).delete()) count++
+                                db.dropLocal(lib.id, rp); db.dropRemote(lib.id, rp)
+                            }
+                            refused += r.refused
                         }
-                        if (r.refused.isNotEmpty()) err = refusal(r.refused)
+                        if (refused.isNotEmpty()) err = refusal(refused)
                         // what was never synced goes too; what the PC refused stays here (its ledger row says so)
                         val ledger = db.local(lib.id)
                         count += deleteTree(File(lib.folder, rel)) { f -> ledger[relOf(lib, f)]?.phoneOnly != false }
-                    } catch (e: SyncApi.HttpError) { err = e.message } catch (e: IOException) { err = "Can't reach ${conf.serverName.ifBlank { "the PC" }}. Nothing was deleted." }
+                    } catch (e: SyncApi.HttpError) { err = e.message } catch (e: IOException) {
+                        val n = trashed.size - before
+                        err = unreachable() + if (n == 0) " Nothing was deleted." else " $n of ${synced.size} files were deleted."
+                    }
                 } else {
                     // only what has synced copies stops syncing (and offers Undo): a file never synced just goes
                     if (locals.any { !it.phoneOnly }) {
@@ -816,7 +867,7 @@ class SyncEngine(
                     count += deleteTree(File(lib.folder, rel))
                 }
                 pruneEmpty(File(lib.folder, rel).parentFile, File(lib.folder))
-            }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { err = trouble(e) }
             recount()
             err
         }
@@ -845,6 +896,7 @@ class SyncEngine(
 
     companion object {
         private const val TAG = "TFSYNC"
+        private const val GONE_LIBRARY = "That library isn't synced any more."
         /** Downloads stop with this much room left on the phone. */
         const val FLOOR = 2_000_000_000L
 

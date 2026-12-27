@@ -170,7 +170,9 @@ skipped with its reason.
 3. Apply. Downloads go to `<phone folder>/.trueform/tmp/` (same volume, `.nomedia`, invisible to the scanner),
    resume with Range, are checked for size and SHA-256, and are then renamed into place. Folders left empty are
    removed. Below 2 GB free on the phone, sync pauses with that reason.
-4. `scanner.request()` at the end, and every 200 files on a long run so new albums show up while it works.
+4. `scanner.request()` at the end, and every 200 files on a long run so new albums show up while it works. The counts on
+   the Sync page come from the plan just made when there was nothing to do, not from a second walk of the folder. A folder
+   that can't be listed at the moment is left alone: its files are not taken for deleted (as in the scanner, 03 T3).
 5. Report `PUT /music/status`.
 
 A library added on the PC later shows up in Folders to sync. With "Everything on <PC>" ticked it syncs like the rest
@@ -183,6 +185,8 @@ Review applies a choice at once. "Keep off this phone" and "Remove from this pho
 no exclusion, and no Undo, which could not bring it back. "Delete on PC too" and "Delete from phone and PC" first show what they
 affect (songs, folders, size); their red button works only after a second, while a bar fills (Cloudform's rule
 against quick taps); then a snackbar offers Undo for 10 seconds (restore from the Trash, files back on the phone).
+Deletes go to the PC 200 files at a time, its limit for one request, and each answer is settled before the next goes out:
+what the PC took leaves the phone even when a later request fails.
 Send to PC uses Cloudform's chunked upload: 8 MiB chunks, resumable, the PC checks the hash before the file lands.
 
 ### 6.4 When it runs
@@ -205,7 +209,12 @@ Send to PC uses Cloudform's chunked upload: 8 MiB chunks, resumable, the PC chec
 - A `network_security_config` like Cloudform's app: plain HTTP allowed, because the PC's home address is plain HTTP
   until HTTPS through the reverse proxy is set up, and user-installed CAs trusted. On the home network the token and
   the music travel unencrypted, as with Cloudform's app today. Away from home only the HTTPS address works.
-- Addresses: the paired address first, then the others the PC lists (`alt_urls`), as Cloudform's app does.
+- Addresses: the paired address first, then the others the PC lists (`alt_urls`), as Cloudform's app does. Whatever
+  answers there without being Cloudform (a hotspot's sign-in page, a proxy whose PC is off, a redirect) counts as no
+  answer: its errors always carry a code and its answers are the JSON expected, so anything else means "not the PC at this
+  address", the next one is asked, and the run ends as "Can't reach …" (`SyncApi.NotThePc`; `SyncApiTest`). Until
+  2026-12-26 a page with status 200 closed the app at every start on such a network. Anything else that goes wrong in a
+  run or a decision is a problem on the Sync page and a line in the log, never the end of the app.
 
 ## 7. Screens (`docs/design/sync-mockup.html`)
 
