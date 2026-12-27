@@ -305,6 +305,11 @@ live effect, action). The search field filters across all categories by title an
 Three steps, each one screen with one primary button: welcome → allow access to music → choose folders (Music is
 pre-checked; counts appear as the walk runs) → library. No carousel, no account, no tips overlay.
 
+Access turned down for good: Android then answers a request itself, without a question. The screen says so and its button
+opens TrueForm's page in Android's settings; coming back with the access goes on by itself. Android does not tell this
+apart from a question closed without an answer: an answer within a second came without a question; after a slower one the
+screen offers both, "Allow access" and "Open settings".
+
 ### Sheets and small screens
 
 Track info (all tags, path, format, ReplayGain, analysis state), sleep timer (15 / 30 / 45 / 60 / custom, "end of

@@ -139,7 +139,7 @@ class Nav {
 
 @UnstableApi
 @Composable
-fun AppRoot(g: AppGraph, needsSetup: Boolean, onSetupDone: () -> Unit, requestPermission: () -> Unit) {
+fun AppRoot(g: AppGraph, needsSetup: Boolean, onSetupDone: () -> Unit, access: dev.trueform.player.ui.onboarding.Access, requestPermission: () -> Unit) {
     val theme by g.settings.flow(S.theme).collectAsState(g.settings[S.theme])
     val haptics by g.settings.flow(S.haptics).collectAsState(g.settings[S.haptics])
     val density by g.settings.flow(S.density).collectAsState(g.settings[S.density])
@@ -160,7 +160,7 @@ fun AppRoot(g: AppGraph, needsSetup: Boolean, onSetupDone: () -> Unit, requestPe
             dev.trueform.player.ui.components.LocalShowFileNames provides fileNames,
             dev.trueform.player.ui.components.LocalSwipeToQueue provides swipeToQueue) {
             Box(Modifier.fillMaxSize().background(Tf.colors.bg)) {
-                if (needsSetup) dev.trueform.player.ui.onboarding.Onboarding(requestPermission, onSetupDone)
+                if (needsSetup) dev.trueform.player.ui.onboarding.Onboarding(access, requestPermission, onSetupDone)
                 else Main(g)
             }
         }

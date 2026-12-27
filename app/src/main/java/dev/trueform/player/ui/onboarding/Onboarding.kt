@@ -70,29 +70,51 @@ fun openAllFilesAccess(context: Context) {
     runCatching {
         if (Build.VERSION.SDK_INT < 30) error("no All files access page before Android 11")
         context.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg))
-    }.onFailure {
-        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)) }
+    }.onFailure { openAppSettings(context) }
+}
+
+/** TrueForm's own page in Android's settings: its permissions are there. */
+fun openAppSettings(context: Context) {
+    runCatching {
+        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.parse("package:${context.packageName}")))
     }
 }
 
+/** What Android's settings call the access to music. */
+private val PERMISSION_NAME = when {
+    Build.VERSION.SDK_INT >= 33 -> "Music and audio"
+    Build.VERSION.SDK_INT >= 30 -> "Files and media"
+    else -> "Storage"
+}
+
+/** Asking for the music: Android may ask; it no longer does (turned down for good, only its settings can allow it now); or either. */
+enum class Access { ASK, UNSURE, REFUSED }
+
 /** First run: welcome, access to music, choose folders (docs/plan/04-ui-ux.md "First run"). */
 @Composable
-fun Onboarding(requestPermission: () -> Unit, onDone: () -> Unit) {
+fun Onboarding(access: Access, requestPermission: () -> Unit, onDone: () -> Unit) {
     val ctx = LocalContext.current
+    val settings = "Open settings" to { openAppSettings(ctx) }
+    val ask = "Allow access" to requestPermission
     var step by remember { mutableStateOf(0) }
     var granted by remember { mutableStateOf(hasAudioPermission(ctx)) }
     LifecycleResumeEffect(Unit) { granted = hasAudioPermission(ctx); onPauseOrDispose {} }
     when {
         step == 0 -> Welcome(TfIcons.GraphicEq, "TrueForm", "A music player for your own files. Your folders, played true to the recording.",
-            "Get started") { step = if (granted) 2 else 1 }
-        step == 1 && !granted -> Welcome(TfIcons.Lock, "Allow access to your music",
-            "TrueForm reads the audio files on this phone. Nothing leaves the phone.", "Allow access", requestPermission)
+            "Get started" to { step = if (granted) 2 else 1 })
+        step == 1 && !granted -> Welcome(TfIcons.Lock, "Allow access to your music", when (access) {
+            Access.ASK -> "TrueForm reads the audio files on this phone. Nothing leaves the phone."
+            Access.UNSURE -> "TrueForm needs it to find and play your files. If Android doesn't ask, open Permissions in the phone's settings for TrueForm and allow \"$PERMISSION_NAME\"."
+            Access.REFUSED -> "Android doesn't ask again after a refusal. In the phone's settings for TrueForm, open Permissions and allow \"$PERMISSION_NAME\"."
+        }, if (access == Access.REFUSED) settings else ask, settings.takeIf { access == Access.UNSURE })
         else -> FolderPicker(onDone = onDone, onBack = null)
     }
 }
 
 @Composable
-private fun Welcome(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, button: String, onClick: () -> Unit) {
+private fun Welcome(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, button: Pair<String, () -> Unit>,
+                    other: Pair<String, () -> Unit>? = null) {
     val c = Tf.colors
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(88.dp).clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(c.waveLow, c.waveMid, c.waveHigh))),
@@ -100,9 +122,12 @@ private fun Welcome(icon: androidx.compose.ui.graphics.vector.ImageVector, title
         Spacer(Modifier.height(28.dp))
         T(title, Tf.type.display.copy(fontSize = 30.sp, lineHeight = 36.sp), maxLines = 2)
         Spacer(Modifier.height(10.dp))
-        T(body, Tf.type.body.copy(fontSize = 16.sp, lineHeight = 24.sp), c.textSecondary, maxLines = 5)
+        T(body, Tf.type.body.copy(fontSize = 16.sp, lineHeight = 24.sp), c.textSecondary, maxLines = 8)
         Spacer(Modifier.height(32.dp))
-        PillButton(button, null, primary = true, onClick = onClick)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton(button.first, null, primary = true, onClick = button.second)
+            if (other != null) PillButton(other.first, null, primary = false, onClick = other.second)
+        }
     }
 }
 

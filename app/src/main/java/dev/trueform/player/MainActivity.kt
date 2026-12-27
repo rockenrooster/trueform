@@ -1,7 +1,10 @@
 package dev.trueform.player
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,6 +18,7 @@ import dev.trueform.player.playback.QueueSource
 import dev.trueform.player.settings.S
 import dev.trueform.player.system.Shortcuts
 import dev.trueform.player.ui.AppRoot
+import dev.trueform.player.ui.onboarding.Access
 import dev.trueform.player.ui.onboarding.audioPermission
 import dev.trueform.player.ui.onboarding.hasAudioPermission
 import kotlinx.coroutines.Dispatchers
@@ -26,18 +30,47 @@ class MainActivity : ComponentActivity() {
     private val g get() = (application as TrueformApp).graph
     private var needsSetup by mutableStateOf(false)
 
+    /** Whether the music could be read when this was last looked at: it may be allowed in Android's settings meanwhile. */
+    private var mayRead = false
+    private var access by mutableStateOf(Access.ASK)
+    private var refusedBefore = false
+    private var askedAt = 0L
+
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) needsSetup = rootsMissing()
+        if (granted) allowed()
+        // Android wants an explanation shown after a first refusal, and none after a second. It wants none before the first
+        // question either: then an answer at once came without a question; one that took longer may be a question closed
+        // without an answer, or a slow phone's no.
+        else access = when {
+            shouldShowRequestPermissionRationale(audioPermission()) -> Access.ASK
+            refusedBefore || SystemClock.elapsedRealtime() - askedAt < 1000 -> Access.REFUSED
+            else -> Access.UNSURE
+        }
+    }
+
+    private fun askForMusic() {
+        refusedBefore = shouldShowRequestPermissionRationale(audioPermission())
+        askedAt = SystemClock.elapsedRealtime()
+        permission.launch(audioPermission())
+    }
+
+    /** The music may be read now: on with choosing folders, or with the library when it has them. */
+    private fun allowed() {
+        mayRead = true
+        needsSetup = rootsMissing()
+        g.watchMediaStore(g.settings[S.watchMusic])
+        if (!needsSetup) g.scanner.request()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Transparent bars without the light scrim of 3-button navigation; AppRoot sets the icon colours per theme.
         enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
-        needsSetup = !hasAudioPermission(this) || rootsMissing()
+        mayRead = hasAudioPermission(this)
+        needsSetup = !mayRead || rootsMissing()
         setContent {
             val content = @androidx.compose.runtime.Composable {
-                AppRoot(g, needsSetup, onSetupDone = { needsSetup = false }, requestPermission = { permission.launch(audioPermission()) })
+                AppRoot(g, needsSetup, onSetupDone = { needsSetup = false }, access, requestPermission = ::askForMusic)
             }
             // always the same provider, so turning a debug override on or off keeps the app's state (a branch here
             // recreated the whole content: the screen fell back to the library root)
@@ -92,9 +125,25 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         current = java.lang.ref.WeakReference(this)
+        if (!mayRead && hasAudioPermission(this)) allowed()   // back from Android's settings
+        noteAllFiles()
+    }
+
+    /**
+     * "All files access" turned on in Android's settings: folders and formats Android had kept to itself can be read now, so
+     * look through the music folders (docs/plan/03-library-scanner.md T2). Remembered, as the app may be closed in between.
+     */
+    private fun noteAllFiles() {
+        val now = if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) 1L else 0L
+        val before = g.settings.privateLong(ALL_FILES, -1)
+        if (now == before) return
+        g.settings.putPrivateLong(ALL_FILES, now)
+        if (before == 0L && now == 1L && !needsSetup) g.scanner.request(asked = true)   // the snackbar says what it found
     }
 
     companion object {
+        private const val ALL_FILES = "all_files_access"
+
         /** The visible activity, for the debug build's "orient" command (rotates this app only, not the phone). */
         var current: java.lang.ref.WeakReference<MainActivity>? = null
 
