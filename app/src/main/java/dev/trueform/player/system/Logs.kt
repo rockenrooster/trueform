@@ -38,9 +38,18 @@ object Logs {
         context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 8)
     }.getOrDefault(emptyList())
 
-    /** When the app last closed through a fault of its own: its crash file, or a native crash or an ANR in Android's record; 0 for never. */
-    fun lastFault(context: Context): Long = maxOf(crashFile(context).lastModified(), if (Build.VERSION.SDK_INT < 30) 0L else
-        stops(context).filter { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE || it.reason == ApplicationExitInfo.REASON_ANR }.maxOfOrNull { it.timestamp } ?: 0L)
+    /**
+     * When the app last closed through a fault of its own: its crash file, or a native crash or an ANR in Android's record; 0
+     * for never. The record goes back weeks: only what happened to the version installed now counts, not a fault long gone.
+     */
+    fun lastFault(context: Context): Long {
+        val ofFile = crashFile(context).lastModified()
+        if (Build.VERSION.SDK_INT < 30) return ofFile
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        return maxOf(ofFile, stops(context).filter {
+            (it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE || it.reason == ApplicationExitInfo.REASON_ANR) && it.timestamp > installed
+        }.maxOfOrNull { it.timestamp } ?: 0L)
+    }
 
     /** [ApplicationExitInfo]'s reasons in words; by number, as the later ones have no name on every Android version. */
     fun inWords(reason: Int, status: Int): String = when (reason) {

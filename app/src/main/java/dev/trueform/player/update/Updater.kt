@@ -27,6 +27,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** A GitHub release of TrueForm (tag build-<n>) with its APK. */
 data class Release(val build: Int, val title: String, val notes: String, val pageUrl: String,
@@ -256,11 +257,20 @@ object Installer {
         return null
     }
 
+    /** One hand-over at a time: the sheet starts by itself when the download is ready, and shows "Install" at the same moment. */
+    private val busy = AtomicBoolean()
+
     /**
      * False when Android first needs "Install unknown apps" for TrueForm: the settings page is opened instead. Throws when the
-     * APK can't be handed over (no room, the file gone); [why] says it in words.
+     * APK can't be handed over (no room, the file gone); [why] says it in words. Asked again while the APK is still being
+     * copied, it does nothing (a second attempt would take the first one back).
      */
     fun install(activity: Activity, file: File): Boolean {
+        if (!busy.compareAndSet(false, true)) return true
+        try { return handOver(activity, file) } finally { busy.set(false) }
+    }
+
+    private fun handOver(activity: Activity, file: File): Boolean {
         val pm = activity.packageManager
         if (!pm.canRequestPackageInstalls()) {
             activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
