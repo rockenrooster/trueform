@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -114,16 +115,55 @@ sealed interface Dest {
     data object SyncReview : Dest
 }
 
+/** A page as a string, for [Nav.Saver]; [destOf] reads it. */
+fun Dest.saved(): String = when (this) {
+    Dest.Library -> "library"
+    is Dest.Folder -> "folder:$id"
+    is Dest.Album -> "album:$key"
+    is Dest.Artist -> "artist:$name"
+    is Dest.Playlist -> "playlist:$id"
+    is Dest.Smart -> "smart:${list.name}"
+    Dest.Search -> "search"
+    is Dest.Settings -> "settings:${category?.name.orEmpty()}"
+    Dest.Equalizer -> "equalizer"
+    Dest.Folders -> "folders"
+    Dest.Sync -> "sync"
+    Dest.SyncFolders -> "syncfolders"
+    Dest.SyncReview -> "syncreview"
+}
+
+/** Null for what this version does not know: Android may hand it a page an earlier one saved. */
+fun destOf(saved: String): Dest? {
+    val what = saved.substringAfter(':', "")
+    return when (saved.substringBefore(':')) {
+        "library" -> Dest.Library
+        "folder" -> what.toLongOrNull()?.let { Dest.Folder(it) }
+        "album" -> Dest.Album(what)
+        "artist" -> Dest.Artist(what)
+        "playlist" -> what.toLongOrNull()?.let { Dest.Playlist(it) }
+        "smart" -> SmartList.entries.firstOrNull { it.name == what }?.let { Dest.Smart(it) }
+        "search" -> Dest.Search
+        "settings" -> Dest.Settings(Category.entries.firstOrNull { it.name == what })
+        "equalizer" -> Dest.Equalizer
+        "folders" -> Dest.Folders
+        "sync" -> Dest.Sync
+        "syncfolders" -> Dest.SyncFolders
+        "syncreview" -> Dest.SyncReview
+        else -> null
+    }
+}
+
 @Stable
-class Nav {
-    val stack = mutableStateListOf<Dest>(Dest.Library)
+class Nav(pages: List<Dest> = emptyList(), tab: String = "", fromPlayer: Collection<Dest> = emptyList()) {
+    /** The library is always at the bottom. */
+    val stack = mutableStateListOf<Dest>(Dest.Library).apply { addAll(pages.filter { it != Dest.Library }) }
     /** The library tab at the top, by name ("albums"); none or a hidden one: the first tab. Folder pages show folders. */
-    var tab by mutableStateOf("")
+    var tab by mutableStateOf(tab)
     var forward by mutableStateOf(true)
     /** Android's back gesture is moving between pages: the page lifts off over the one below instead of fading. */
     var gesture by mutableStateOf(false)
     /** Entries opened from the expanded player: popping them opens the player again. */
-    val fromPlayer = HashSet<Dest>()
+    val fromPlayer = HashSet(fromPlayer)
     val top get() = stack.last()
     /** Also opened while a gesture's page settles. The page shown already ("Go to album" on the album) is not opened twice. */
     fun push(d: Dest) { if (d == top) return; forward = true; gesture = false; stack.add(d) }
@@ -139,6 +179,19 @@ class Nav {
         tab = "folders"   // a folder path ends at the top of the folder browser, whatever tab was shown
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
         ids.forEach { stack.add(Dest.Folder(it)) }
+    }
+
+    companion object {
+        /**
+         * The pages and the tab, for when Android ends the app in the background and it is opened again: it came back at the
+         * library's first tab. First the tab, then the pages from the bottom, "+" before one opened from the player.
+         */
+        val Saver = listSaver<Nav, String>(
+            save = { n -> listOf(n.tab) + n.stack.map { (if (it in n.fromPlayer) "+" else "-") + it.saved() } },
+            restore = { l ->
+                val pages = l.drop(1).mapNotNull { s -> destOf(s.drop(1))?.let { it to s.startsWith("+") } }
+                Nav(pages.map { it.first }, l.first(), pages.filter { it.second }.map { it.first })
+            })
     }
 }
 
@@ -175,11 +228,12 @@ fun AppRoot(g: AppGraph, needsSetup: Boolean, onSetupDone: () -> Unit, access: d
 @UnstableApi
 @Composable
 private fun Main(g: AppGraph) {
-    val nav = remember { Nav() }
+    val nav = rememberSaveable(saver = Nav.Saver) { Nav() }
     val scope = rememberCoroutineScope()
     val ui = remember { PlayerUi(g, scope) }
     androidx.compose.runtime.DisposableEffect(ui) { onDispose { ui.release() } }
-    val expand = remember { Animatable(0f) }
+    var leftOpen by rememberSaveable { mutableStateOf(false) }   // the player, when Android ended the app in the background
+    val expand = remember { Animatable(if (leftOpen && ui.hasMedia) 1f else 0f) }
     var sheet by remember { mutableStateOf<SheetKind?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val holder = rememberSaveableStateHolder()
@@ -240,6 +294,7 @@ private fun Main(g: AppGraph) {
     // Read the player's position through these (or in layout and drawing): reading expand.value here would recompose
     // the whole app on every frame of opening, closing or dragging the player.
     val playerOpen by remember { derivedStateOf { expand.value > 0.5f } }
+    LaunchedEffect(playerOpen) { leftOpen = playerOpen }
     val playerShown by remember { derivedStateOf { expand.value > 0.001f } }
     // Pages change through a seekable transition: opening or closing one animates to it, and Android's back gesture
     // (predictive back, 04-ui-ux.md) brings the page below into view as the finger moves, then settles or goes back.

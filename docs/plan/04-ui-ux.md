@@ -109,6 +109,9 @@ end of a scrub, and reorder pick-up/drop.
 - Navigation 3: the back stack is a list of keys (`Library`, `Folder(id)`, `Album(key)`, `Artist(name)`,
   `Playlist(id)`, `Search`, `Settings(category?)`, `FolderPicker`, `Onboarding`). Each folder level is its own entry
   so scroll positions restore on back.
+- When Android ends the app in the background, it comes back where it was: the pages with their scroll positions, the tab, and
+  the player if it was open (`Nav.Saver`; pages as strings, one not known is left out, one whose folder, album or playlist
+  went meanwhile closes by itself). Started anew it opens the first tab.
 
 **Wide screens (≥ 840 dp, the Galaxy Tab):** navigation rail (the five library sections, search, settings), the
 list in the middle, and a persistent player panel 400 dp wide on the right (artwork, seekbar, transport, queue
