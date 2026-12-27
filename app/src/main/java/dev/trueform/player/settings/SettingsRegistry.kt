@@ -22,6 +22,8 @@ enum class TapPlays(val label: String) {
     FOLDER("This folder"), FOLDER_RECURSIVE("This folder and its subfolders"), LIBRARY("The whole library from here"),
 }
 enum class FolderSort(val label: String) { FILE_NAME("File name"), TRACK_NUMBER("Track number"), TITLE("Title") }
+enum class SongSort(val label: String) { TITLE("Title"), ARTIST("Artist"), ALBUM("Album"), ADDED("Recently added") }
+enum class AlbumSort(val label: String) { TITLE("Title"), ARTIST("Artist"), YEAR("Newest first"), ADDED("Recently added") }
 enum class ArtPrefer(val label: String) { EMBEDDED("Embedded picture"), FOLDER("Folder image") }
 enum class ReplayGainMode(val label: String) { OFF("Off"), TRACK("Track"), ALBUM("Album") }
 enum class Ceiling(val db: Float, val label: String) { DB0(0f, "0 dBFS"), DB_05(-0.5f, "−0.5 dBFS"), DB_1(-1f, "−1 dBFS") }
@@ -55,6 +57,8 @@ object S {
     val allFilesAccess = Action("all_files", LIBRARY, "All files access", "Needed for folders with .nomedia and for APE, WavPack, DSD files", "permission storage")
     val minDurationSec = Number("min_duration", 0, LIBRARY, "Ignore tracks shorter than", 0..120, 5, "s", "0 = keep everything", "short", Applies.RESCAN)
     val folderSort = Choice("folder_sort", FolderSort.FILE_NAME, LIBRARY, "Sort songs in folders by", FolderSort.entries, { it.label }, keywords = "order")
+    val songSort = Choice("song_sort", SongSort.TITLE, LIBRARY, "Sort the Songs tab by", SongSort.entries, { it.label }, keywords = "order artist album recently added")
+    val albumSort = Choice("album_sort", AlbumSort.TITLE, LIBRARY, "Sort the Albums tab by", AlbumSort.entries, { it.label }, keywords = "order artist year newest recently added")
     val tapPlays = Choice("tap_plays", TapPlays.FOLDER_RECURSIVE, LIBRARY, "Tapping a song plays", TapPlays.entries, { it.label }, keywords = "queue folder")
     val afterQueue = Choice("after_queue", AfterQueue.NEXT_FOLDER, LIBRARY, "After the queue ends", AfterQueue.entries, { it.label }, keywords = "folder continue next")
     val artPrefer = Choice("art_prefer", ArtPrefer.EMBEDDED, LIBRARY, "Artwork: prefer", ArtPrefer.entries, { it.label }, keywords = "cover album art")
@@ -147,7 +151,7 @@ object S {
     val licenses = Action("licenses", ADVANCED, "Licenses", "Third-party software in TrueForm", "open source ffmpeg")
 
     val all: List<Setting<*>> = listOf(
-        musicFolders, scanOnStart, watchMusic, rescan, fullRescan, allFilesAccess, minDurationSec, folderSort, tapPlays,
+        musicFolders, scanOnStart, watchMusic, rescan, fullRescan, allFilesAccess, minDurationSec, folderSort, songSort, albumSort, tapPlays,
         afterQueue, artPrefer, libraryTabs,
         syncOpen, syncAuto, syncEvery, syncMobileData, syncCharging, syncAskOver, syncLog,
         previousRestarts, stopOnSwipe, playOnOpen, respectFocus, resumeAfterInterruption, sleepFade, keepScreenOn,

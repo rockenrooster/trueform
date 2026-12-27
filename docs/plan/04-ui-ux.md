@@ -153,13 +153,16 @@ lower screen the pills go first, and with very large text the controls scroll. B
 - Multi-select by long-press then taps; a contextual bar offers the batch actions.
 - Fast scroller with a letter bubble on lists longer than three screens.
 - Folder transitions: shared-axis horizontal, 220 ms.
-- The current track's row is highlighted wherever it appears; a small "jump to playing" button appears when it is
-  off-screen in the current list.
+- The current track's row is highlighted wherever it appears; a small "jump to playing" button (48 dp, `accent` on
+  `surface3`, at the bottom end but clear of the fast scroller) appears when it is off-screen in the current list and brings
+  it in a third of the way down. A folder row that holds it, at any depth, has its name in `accent` and the bars.
 - While a scan runs: a 2 dp progress line under the top bar and "Reading tags 1,240 / 9,880" in the header row.
 - Update available: a small pill in the top bar ("Update · build 128").
 
 Albums: adaptive grid (minimum cell 156 dp), cover, title, artist. Artists: list with a mosaic thumbnail. Songs:
-one long list with sort choices. Playlists: smart lists first (Thumbs up, Recently added, Most played, Recently played), then
+one long list. Beside the count of the Songs and Albums tabs stands how they are sorted ("Title ⌄"); a tap opens the choices,
+which are settings too. The fast scroller's letter follows the order (none for years and dates), and a song played from
+the tab takes the list as shown as its queue. Playlists: smart lists first (Thumbs up, Recently added, Most played, Recently played), then
 the user's. Detail screens share one layout: large header (art, title, counts, Play and Shuffle), then tracks.
 
 ### Mini player

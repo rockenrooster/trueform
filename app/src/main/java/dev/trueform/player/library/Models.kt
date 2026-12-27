@@ -114,6 +114,8 @@ data class Album(
     val coverTrackId: Long,
     /** Its folder's name (the first, by name): tells two albums apart when name and artist are the same. */
     val folder: String = "",
+    /** When its latest song came to the library. */
+    val addedAt: Long = 0,
 )
 
 data class Artist(val name: String, val albumCount: Int, val trackCount: Int, val coverTrackId: Long)

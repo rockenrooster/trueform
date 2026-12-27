@@ -51,6 +51,7 @@ import dev.trueform.player.library.Playlist
 import dev.trueform.player.library.Track
 import dev.trueform.player.playback.QueueSource
 import dev.trueform.player.playback.Repeat
+import dev.trueform.player.settings.Choice
 import dev.trueform.player.ui.Dest
 import dev.trueform.player.ui.UiActions
 import dev.trueform.player.ui.components.ArtImage
@@ -93,6 +94,8 @@ sealed interface SheetKind {
     data object Timer : SheetKind
     data object Output : SheetKind
     data object Update : SheetKind
+    /** One setting's options (how a tab is sorted). */
+    data class Choose(val setting: Choice<*>) : SheetKind
     /**
      * Delete files or folders of the phone; synced ones may go from the PC too (docs/plan/12-sync.md section 2). Made by
      * `deleteSheet`, which reads [synced] (some have synced copies) and [pcToo] (this account may delete some on the PC).
@@ -136,6 +139,10 @@ fun SheetHost(kind: SheetKind, ui: PlayerUi, actions: UiActions) {
                 SheetKind.Timer -> TimerSheet(actions)
                 SheetKind.Output -> OutputSheet(actions)
                 SheetKind.Update -> UpdateSheet(actions)
+                is SheetKind.Choose -> {
+                    T(kind.setting.title, Tf.type.title, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                    dev.trueform.player.ui.settings.ChoiceRows(kind.setting) { actions.closeSheet() }
+                }
                 is SheetKind.Delete -> dev.trueform.player.ui.sync.DeleteSheet(kind, actions)
                 is SheetKind.Message -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // Copy beside the title: a long log fills the half-open sheet, and a button under it would be hidden

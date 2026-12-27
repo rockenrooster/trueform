@@ -1,11 +1,15 @@
 package dev.trueform.player.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,14 +51,16 @@ private class ScrollModel(val first: () -> Int, val visible: () -> Int, val tota
  * A long list with a fast scroller (the owner's review, 2026-12-14): a thumb at the end edge shows while the list
  * moves and for a moment after. Held, it widens in the accent and follows the finger through the whole list, with
  * [label] of where it is (the first letter) beside it. Lists under three screens long have none.
+ *
+ * [playing]: the item of the song playing, -1 for none; out of view, a button goes there.
  */
 @Composable
-fun FastScrollBox(state: LazyListState, modifier: Modifier = Modifier, label: (Int) -> String? = { null },
+fun FastScrollBox(state: LazyListState, modifier: Modifier = Modifier, label: (Int) -> String? = { null }, playing: Int = -1,
                   content: @Composable () -> Unit) = FastScrollBox(
     remember(state) {
         ScrollModel({ state.firstVisibleItemIndex }, { state.layoutInfo.visibleItemsInfo.size },
             { state.layoutInfo.totalItemsCount }, { state.isScrollInProgress }, { state.scrollToItem(it) })
-    }, modifier, label, content)
+    }, modifier, label, { held -> JumpToPlaying(state, playing, held) }, content)
 
 @Composable
 fun FastScrollBox(state: LazyGridState, modifier: Modifier = Modifier, label: (Int) -> String? = { null },
@@ -61,13 +68,30 @@ fun FastScrollBox(state: LazyGridState, modifier: Modifier = Modifier, label: (I
     remember(state) {
         ScrollModel({ state.firstVisibleItemIndex }, { state.layoutInfo.visibleItemsInfo.size },
             { state.layoutInfo.totalItemsCount }, { state.isScrollInProgress }, { state.scrollToItem(it) })
-    }, modifier, label, content)
+    }, modifier, label, {}, content)
+
+/** The song playing is in this list, out of view: a button that brings it in, a third of the way down. */
+@Composable
+private fun BoxScope.JumpToPlaying(state: LazyListState, item: Int, held: Boolean) {
+    val c = Tf.colors
+    val scope = rememberCoroutineScope()
+    val away by remember(state, item) {
+        derivedStateOf { item >= 0 && state.layoutInfo.visibleItemsInfo.let { seen -> seen.isNotEmpty() && seen.none { it.index == item } } }
+    }
+    // clear of the edge: the scroller's thumb is there, and the marks at the rows' ends
+    AnimatedVisibility(away && !held, Modifier.align(Alignment.BottomEnd).padding(end = 44.dp, bottom = 16.dp), enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
+        IconBtn(TfIcons.MyLocation, "Go to the song playing", Modifier.shadow(8.dp, CircleShape), tint = c.accent, background = c.surface3) {
+            scope.launch { state.animateScrollToItem(item, -state.layoutInfo.viewportSize.height / 3) }
+        }
+    }
+}
 
 /** The first letter of [text] for the scroller's label; "#" for a digit or a sign. */
 fun initial(text: String): String = text.trim().firstOrNull()?.let { if (it.isLetter()) it.uppercase() else "#" } ?: ""
 
 @Composable
-private fun FastScrollBox(m: ScrollModel, modifier: Modifier, label: (Int) -> String?, content: @Composable () -> Unit) {
+private fun FastScrollBox(m: ScrollModel, modifier: Modifier, label: (Int) -> String?, over: @Composable BoxScope.(held: Boolean) -> Unit,
+                          content: @Composable () -> Unit) {
     val c = Tf.colors
     val scope = rememberCoroutineScope()
     val px = with(LocalDensity.current) {
@@ -113,6 +137,7 @@ private fun FastScrollBox(m: ScrollModel, modifier: Modifier, label: (Int) -> St
         }
     }) {
         content()
+        over(dragging)
         if (long) {
             val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) 90 else 300), label = "scroller")
             val y = Modifier.offset { IntOffset(0, (px.pad + at() * travel()).roundToInt()) }

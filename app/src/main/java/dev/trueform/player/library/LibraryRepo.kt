@@ -1,9 +1,12 @@
 package dev.trueform.player.library
 
+import dev.trueform.player.settings.AlbumSort
 import dev.trueform.player.settings.FolderSort
 import dev.trueform.player.settings.ReplayGainMode
 import dev.trueform.player.settings.S
+import dev.trueform.player.settings.Setting
 import dev.trueform.player.settings.Settings
+import dev.trueform.player.settings.SongSort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -16,10 +19,10 @@ import kotlin.math.pow
 /** Queries over the library (docs/plan/03-library-scanner.md T4). Flows re-run when their tables change. */
 class LibraryRepo(val db: Db, private val settings: Settings) {
 
-    private fun <T> watch(vararg groups: Db.Group, query: () -> T): Flow<T> {
-        // The folder sort is the one setting a query reads: every other write (a search, a pause, a toggle) re-ran every
-        // open list's query
-        val flows = groups.map { db.changes(it) } + settings.flow(S.folderSort).map { 0L }
+    private fun <T> watch(vararg groups: Db.Group, sort: Setting<*> = S.folderSort, query: () -> T): Flow<T> {
+        // How its list is sorted is the one setting a query reads: every other write (a search, a pause, a toggle) re-ran
+        // every open list's query
+        val flows = groups.map { db.changes(it) } + settings.flow(sort).map { 0L }
         return combine(flows) { it.sum() }.map { query() }.flowOn(Dispatchers.IO)
     }
 
@@ -138,15 +141,26 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
 
     private val albumKeySql = "album || char(31) || CASE WHEN album_artist != '' THEN album_artist ELSE 'f:' || folder_id END"
 
-    fun albums(): List<Album> = db.query(
-        """SELECT $albumKeySql AS k, album, MAX(CASE WHEN album_artist != '' THEN album_artist ELSE artist END),
-           MAX(year), COUNT(*), SUM(duration_ms), MIN(tracks.id), MIN(folders.name)
-           FROM tracks LEFT JOIN folders ON folders.id = tracks.folder_id WHERE album != '' GROUP BY k""") {
-        Album(it.getString(0), it.getString(1), it.getString(2) ?: "", it.getInt(3), it.getInt(4), it.getLong(5), it.getLong(6),
-            it.getString(7) ?: "")
-    }.sortedWith { a, b -> NaturalOrder.compare(a.title, b.title) }
+    fun albums(sort: AlbumSort = AlbumSort.TITLE): List<Album> {
+        class Part(val album: Album, val owner: String)
+        // a row for each artist on an album: who it is by is counted where no album artist tag says it
+        val parts = db.query(
+            """SELECT $albumKeySql AS k, album, artist, MAX(year), COUNT(*), SUM(duration_ms), MIN(tracks.id), MIN(folders.name),
+               MAX(date_added), album_artist
+               FROM tracks LEFT JOIN folders ON folders.id = tracks.folder_id WHERE album != '' GROUP BY k, artist""") {
+            Part(Album(it.getString(0), it.getString(1), it.getString(2), it.getInt(3), it.getInt(4), it.getLong(5), it.getLong(6),
+                it.getString(7) ?: "", it.getLong(8)), it.getString(9))
+        }
+        return parts.groupBy { it.album.key }.values.map { same ->
+            val all = same.map { it.album }
+            all.first().copy(artist = same.first().owner.ifEmpty { albumArtist(all.map { it.artist to it.trackCount }) },
+                year = all.maxOf { it.year }, trackCount = all.sumOf { it.trackCount }, durationMs = all.sumOf { it.durationMs },
+                coverTrackId = all.minOf { it.coverTrackId }, folder = all.map { it.folder }.filter { it.isNotEmpty() }.minOrNull() ?: "",
+                addedAt = all.maxOf { it.addedAt })
+        }.sortedWith(albumOrder(sort))
+    }
 
-    fun albumsFlow(): Flow<List<Album>> = watch(Db.Group.TRACKS) { albums() }
+    fun albumsFlow(): Flow<List<Album>> = watch(Db.Group.TRACKS, sort = S.albumSort) { albums(settings[S.albumSort]) }
 
     fun albumTracks(key: String): List<Track> =
         db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE $albumKeySql = ?", key, map = Db::track)
@@ -168,10 +182,10 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
             name, map = Db::track)
             .sortedWith(compareBy<Track>({ it.album.lowercase() }, { it.discNo }, { it.trackNo }).thenComparator { a, b -> NaturalOrder.compare(a.fileName, b.fileName) })
 
-    fun allTracks(): List<Track> = db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks", map = Db::track)
-        .sortedWith { a, b -> NaturalOrder.compare(a.displayTitle, b.displayTitle) }
+    fun allTracks(sort: SongSort = SongSort.TITLE): List<Track> =
+        db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks", map = Db::track).sortedWith(songOrder(sort))
 
-    fun allTracksFlow(): Flow<List<Track>> = watch(Db.Group.TRACKS) { allTracks() }
+    fun allTracksFlow(): Flow<List<Track>> = watch(Db.Group.TRACKS, sort = S.songSort) { allTracks(settings[S.songSort]) }
 
     fun trackCount(): Int = db.long("SELECT COUNT(*) FROM tracks")?.toInt() ?: 0
 
@@ -312,6 +326,51 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
     companion object {
         /** [Db.TRACK_COLUMNS] for a query joining tracks (as t) with folders, whose columns share some of their names. */
         private val TRACK_COLUMNS_T = Db.TRACK_COLUMNS.split(", ").joinToString { "t.$it" }
+
+        /** By a name in natural order; those without one last. */
+        private fun <T> byName(name: (T) -> String): Comparator<T> = Comparator { a, b ->
+            val x = name(a)
+            val y = name(b)
+            if (x == y) 0 else if (x.isBlank() || y.isBlank()) x.isBlank().compareTo(y.isBlank()) else NaturalOrder.compare(x, y)
+        }
+
+        /** The Songs tab's order: an artist's songs by album, an album's as on the record. */
+        fun songOrder(sort: SongSort): Comparator<Track> {
+            val title = byName<Track> { it.displayTitle }
+            val record = byName<Track> { it.album }.thenBy { it.folderId }.thenBy { it.discNo }.thenBy { it.trackNo }.then(title)
+            return when (sort) {
+                SongSort.TITLE -> title
+                SongSort.ARTIST -> byName<Track> { it.displayArtist }.then(record)
+                SongSort.ALBUM -> record
+                SongSort.ADDED -> compareByDescending<Track> { it.dateAdded }.thenByDescending { it.id }
+            }
+        }
+
+        fun albumOrder(sort: AlbumSort): Comparator<Album> {
+            val title = byName<Album> { it.title }
+            return when (sort) {
+                AlbumSort.TITLE -> title
+                AlbumSort.ARTIST -> byName<Album> { it.artist }.then(title)
+                AlbumSort.YEAR -> compareByDescending<Album> { it.year }.then(title)   // none is 0: last
+                AlbumSort.ADDED -> compareByDescending<Album> { it.addedAt }.then(title)
+            }
+        }
+
+        const val VARIOUS = "Various artists"
+
+        /**
+         * Who an album without an album artist tag is by: the artist of more than half of the songs that name one, else
+         * several. [songs]: each artist and how many of the songs are theirs. Two spellings of a name are one artist.
+         */
+        fun albumArtist(songs: List<Pair<String, Int>>): String {
+            val named = songs.filter { it.first.isNotBlank() }.groupBy { it.first.lowercase() }.values
+            val most = named.maxByOrNull { same -> same.sumOf { it.second } } ?: return ""
+            return if (most.sumOf { it.second } * 2 > named.sumOf { same -> same.sumOf { it.second } }) most.maxBy { it.second }.first else VARIOUS
+        }
+
+        /** The same for an album's [tracks], as its page shows it. */
+        fun artistOf(tracks: List<Track>): String =
+            tracks.first().albumArtist.ifEmpty { albumArtist(tracks.groupingBy { it.artist }.eachCount().toList()) }
 
         /** Longest matching prefix among the roots decides (docs/plan/03-library-scanner.md T1). */
         fun included(path: String, roots: List<Root>): Boolean {

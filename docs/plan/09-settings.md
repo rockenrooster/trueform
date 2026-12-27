@@ -51,6 +51,8 @@ Milestone = where the setting is implemented. Defaults are the values in force a
 | All files access | action + state | off | M3 |
 | Ignore tracks shorter than | number, 0–120 s | 0 (off) | M3 |
 | Sort songs in folders by | choice: file name, track number, title | file name | M3 |
+| Sort the Songs tab by | choice: title, artist, album, recently added (also on the tab) | title | 2026-12 |
+| Sort the Albums tab by | choice: title, artist, newest first, recently added (also on the tab) | title | 2026-12 |
 | Tapping a song plays | choice: this folder, this folder and subfolders, the whole library from here | this folder and subfolders | M3 |
 | After the queue ends | choice: continue with the next folder, stop | continue with the next folder | M2/M3 |
 | Artwork: prefer | choice: embedded, folder image | embedded | M3 |

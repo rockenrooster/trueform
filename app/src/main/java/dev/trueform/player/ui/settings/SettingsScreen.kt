@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -250,22 +251,28 @@ private fun ScanRow(g: AppGraph, s: Action, onAction: (Action) -> Unit) {
     }) { onAction(s) }
 }
 
+/** The options of a choice, the one in use marked. */
+@Composable
+fun ChoiceRows(s: Choice<*>, close: () -> Unit) {
+    val g = LocalGraph.current
+    val c = Tf.colors
+    val cur = g.settings[s]
+    for (o in s.options) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).tfClickable { g.settings.setChoice(s, o); close() }
+            .padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            T(s.labelOf(o), Tf.type.rowTitle, if (o == cur) c.accent else c.text, Modifier.weight(1f))
+            if (o == cur) Icon(TfIcons.Check, "In use", tint = c.accent)
+        }
+    }
+}
+
 @Suppress("UNCHECKED_CAST")
 @Composable
 private fun EditSheet(g: AppGraph, s: Setting<*>, close: () -> Unit) {
     val c = Tf.colors
     T(s.title, Tf.type.title, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
     when (s) {
-        is Choice<*> -> {
-            val cur = g.settings[s]
-            for (o in s.options) {
-                Row(Modifier.fillMaxWidth().height(52.dp).tfClickable { g.settings.setChoice(s, o); close() }
-                    .padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    T(s.labelOf(o), Tf.type.rowTitle, if (o == cur) c.accent else c.text, Modifier.weight(1f))
-                    if (o == cur) Icon(TfIcons.Check, null, tint = c.accent)
-                }
-            }
-        }
+        is Choice<*> -> ChoiceRows(s, close)
         is Number -> {
             var v by remember { mutableFloatStateOf(g.settings[s].toFloat()) }
             T("${v.roundToInt()} ${s.unit}", Tf.type.display, c.accent, Modifier.padding(horizontal = 20.dp))

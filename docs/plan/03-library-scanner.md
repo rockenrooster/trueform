@@ -140,7 +140,11 @@ what the last scan found, and a snackbar reports it when it ends.
 - `nextFolderAfter(folderId)`: the next folder in `dfsOrder` that has direct tracks, or null.
 - Albums: `GROUP BY album, CASE WHEN albumArtist != '' THEN albumArtist ELSE 'f:' || folderId END` (an album
   without an album-artist tag is "the tracks with this album name in this folder", which suits folder-organised
-  libraries and keeps compilations together). Artists: `COALESCE(NULLIF(albumArtist,''), artist)`.
+  libraries and keeps compilations together). Without the tag it is by the artist of more than half of the songs that name
+  one, else by "Various artists" (`albumArtist`; the grid, the search and the album's page agree). Artists:
+  `COALESCE(NULLIF(albumArtist,''), artist)`.
+- The Songs and Albums tabs are sorted as their settings say (`songOrder`, `albumOrder`): what a song or album lacks for the
+  chosen order puts it last; an artist's songs follow the records, two albums of one name stay apart.
 - Smart lists: thumbs up (newest first, all of them), recently added (by `dateAdded`), most played, recently played.
 - `search(text)`: tracks (title, artists, album, file name), albums, artists, folders (name); 50 per group. Every word
   has to match somewhere, in any order; case, accents and apostrophes do not matter ("bjork joga", "dont stop"), and
