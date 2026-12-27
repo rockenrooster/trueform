@@ -213,19 +213,10 @@ class AppGraph(val app: Application) {
 
     /**
      * "Open with TrueForm" (docs/plan/08-bluetooth-system.md T7): a file the library knows plays with its folder as
-     * the queue; another readable file is added on its own. Content without a readable path is refused (IO thread).
+     * the queue; another one, or the copy of content that is no file here, is added on its own (IO thread).
      */
     suspend fun openWith(uri: android.net.Uri): Boolean {
-        val path = when (uri.scheme) {
-            "file" -> uri.path
-            "content" -> runCatching {
-                app.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) c.getString(0) else null
-                }
-            }.getOrNull()
-            else -> null
-        } ?: return false
-        if (!java.io.File(path).canRead()) return false
+        val path = dev.trueform.player.system.OpenedFile.path(app, uri) ?: return false
         val t = library.trackByPath(path) ?: scanner.addSingle(path) ?: return false
         val folderIds = if (t.folderId > 0) library.tracksUnder(t.folderId, recursive = false) else emptyList()
         kotlinx.coroutines.withContext(Dispatchers.Main) {

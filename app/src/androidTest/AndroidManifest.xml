@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Another app's content, for OpenedFileDeviceTest. -->
+        <provider android:name="dev.trueform.player.PipeProvider" android:authorities="dev.trueform.player.test.pipe" android:exported="true" />
+    </application>
+</manifest>

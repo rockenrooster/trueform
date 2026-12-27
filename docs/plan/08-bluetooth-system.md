@@ -110,10 +110,12 @@ with the service.
 - `MainActivity` intent filter: `ACTION_VIEW`, schemes `file` and `content`, MIME `audio/*`.
 - A `file:` URI or a `content:` URI that resolves to a readable path plays through the normal path; if that file
   is in the library, play it from the library with its folder as the queue.
-- Otherwise open the `content:` URI with `ContentResolver.openFileDescriptor`, detach the descriptor and give it to
-  the decoder (`Native.open(path = "", fd = …)`, FFmpeg's `fd:` protocol, compiled in since M1). The data source
-  accepts `content:` URIs for this. The item is a one-track queue; its tags come from `Native.probe` given the
-  same kind of descriptor (add an `fd` parameter to `probe`, as `open` has).
+- The path (`system/OpenedFile.kt`), first of: the media store's `_data` column; where the descriptor the provider opens
+  points to (`/proc/self/fd/<n>`), since a document provider such as Android's Files has no such column, with other mounts
+  of the same storage (`/mnt/user/0/…`, `/data/media/0/…`) turned into `/storage/…`; a copy of the content in
+  `cacheDir/opened`, for what is no file here (a mail's attachment). Copies older than a week go when a new one is made.
+  Refused only when none of them can be read. (The plan's descriptor given to FFmpeg would have needed a second kind of
+  item in the queue, the waveform, the cast server and after a restart; a copy is a file like any other.)
 
 ## Verification on hardware
 
