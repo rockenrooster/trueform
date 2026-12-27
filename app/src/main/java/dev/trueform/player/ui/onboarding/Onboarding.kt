@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,8 +21,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -116,7 +119,7 @@ fun Onboarding(access: Access, requestPermission: () -> Unit, onDone: () -> Unit
 private fun Welcome(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, button: Pair<String, () -> Unit>,
                     other: Pair<String, () -> Unit>? = null) {
     val c = Tf.colors
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(28.dp), verticalArrangement = Arrangement.Center) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(28.dp), verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(88.dp).clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(c.waveLow, c.waveMid, c.waveHigh))),
             contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(44.dp), tint = c.bg) }
         Spacer(Modifier.height(28.dp))
@@ -124,7 +127,7 @@ private fun Welcome(icon: androidx.compose.ui.graphics.vector.ImageVector, title
         Spacer(Modifier.height(10.dp))
         T(body, Tf.type.body.copy(fontSize = 16.sp, lineHeight = 24.sp), c.textSecondary, maxLines = 8)
         Spacer(Modifier.height(32.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton(button.first, null, primary = true, onClick = button.second)
             if (other != null) PillButton(other.first, null, primary = false, onClick = other.second)
         }

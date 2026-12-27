@@ -69,6 +69,7 @@ import dev.trueform.player.ui.components.TfIcons
 import dev.trueform.player.ui.components.TfSlider
 import dev.trueform.player.ui.components.TfSwitch
 import dev.trueform.player.ui.components.plural
+import dev.trueform.player.ui.launch
 import dev.trueform.player.ui.sheets.SheetKind
 import dev.trueform.player.ui.theme.Tf
 import dev.trueform.player.ui.theme.tfClickable
@@ -143,12 +144,12 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
             S.fullRescan.key -> g.scanner.request(full = true, asked = true)
             S.allFilesAccess.key -> dev.trueform.player.ui.onboarding.openAllFilesAccess(ctx)
             S.outputProfiles.key -> actions.sheet(SheetKind.OutputProfiles)
-            S.exportPresets.key -> exportPresets.launch("trueform-presets.json")
-            S.importPresets.key -> importPresets.launch(arrayOf("application/json", "*/*"))
+            S.exportPresets.key -> exportPresets.launch("trueform-presets.json", actions)
+            S.importPresets.key -> importPresets.launch(arrayOf("application/json", "*/*"), actions)
             S.clearWaveforms.key -> g.io.launch { g.waveforms.clear(); actions.snack("Waveform cache cleared") }
             S.clearArtwork.key -> g.io.launch { g.artwork.clear(); actions.snack("Artwork cache cleared") }
-            S.exportSettings.key -> exportSettings.launch("trueform-backup.json")
-            S.importSettings.key -> importSettings.launch(arrayOf("application/json", "*/*"))
+            S.exportSettings.key -> exportSettings.launch("trueform-backup.json", actions)
+            S.importSettings.key -> importSettings.launch(arrayOf("application/json", "*/*"), actions)
             S.resetAll.key -> actions.sheet(SheetKind.Message("Reset all settings",
                 "Every setting goes back to its default. Your music folders, playlists, equalizer curves and PC pairing are kept.",
                 "Reset") { g.settings.resetAll(); actions.snack("Every setting is back to its default.") })

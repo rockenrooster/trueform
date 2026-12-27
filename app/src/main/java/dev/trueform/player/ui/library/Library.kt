@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -101,6 +102,7 @@ import dev.trueform.player.ui.components.formatTotal
 import dev.trueform.player.ui.components.initial
 import dev.trueform.player.ui.components.plural
 import dev.trueform.player.ui.components.rememberReorder
+import dev.trueform.player.ui.launch
 import dev.trueform.player.ui.player.PlayerUi
 import dev.trueform.player.ui.sheets.CastButton
 import dev.trueform.player.ui.sheets.SheetKind
@@ -426,6 +428,7 @@ private fun AlbumsTab(actions: UiActions, toTop: Flow<Unit>) {
     // One name by one artist twice (an album in a folder per disc, without album artist tags): the folder tells them apart.
     val clash = remember(list) { list.groupBy { it.title.lowercase() to it.artist.lowercase() }.values.filter { it.size > 1 }.flatten().mapTo(HashSet()) { it.key } }
     val sort by g.settings.flow(S.albumSort).collectAsState(g.settings[S.albumSort])
+    FromTheTop(sort) { grid.scrollToItem(0) }
     FastScrollBox(grid, Modifier.fillMaxSize(), label = { i ->
         list.getOrNull(i - 1)?.let { a -> when (sort) { AlbumSort.TITLE -> initial(a.title); AlbumSort.ARTIST -> initial(a.artist); else -> null } }
     }) {
@@ -479,6 +482,7 @@ private fun SongsTab(ui: PlayerUi, actions: UiActions, toTop: Flow<Unit>) {
     if (list.isEmpty()) { EmptyState(TfIcons.Note, "No songs yet", "Songs appear here as the scan finds them."); return }
     val state = rememberTabList(toTop)
     val sort by g.settings.flow(S.songSort).collectAsState(g.settings[S.songSort])
+    FromTheTop(sort) { state.scrollToItem(0) }
     val playingId = q.current?.trackId
     val playing = remember(list, playingId) { list.indexOfFirst { it.id == playingId }.let { if (it < 0) -1 else it + 1 } }
     FastScrollBox(state, Modifier.fillMaxSize(), playing = playing, label = { i ->
@@ -509,6 +513,13 @@ private fun SongsTab(ui: PlayerUi, actions: UiActions, toTop: Flow<Unit>) {
         }
     }
     }
+}
+
+/** A list sorted another way starts at its top; left as it was, it followed the row in view to wherever that went. */
+@Composable
+private fun FromTheTop(sort: Enum<*>, scroll: suspend () -> Unit) {
+    var shown by rememberSaveable { mutableStateOf(sort.name) }   // coming back to the tab is no change
+    LaunchedEffect(sort) { if (shown != sort.name) { shown = sort.name; scroll() } }
 }
 
 /** "Title ⌄" beside a tab's count: how it is sorted; a tap offers the other ways. */
@@ -572,7 +583,7 @@ private fun PlaylistsTab(actions: UiActions, toTop: Flow<Unit>) {
         }
         item {
             ListRow("Import a playlist", "An M3U file, also one from your PC", art = { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(c.surface2),
-                contentAlignment = Alignment.Center) { Icon(TfIcons.Download, null, tint = c.textSecondary) } }) { pick.launch(arrayOf("audio/*", "application/*", "text/*")) }
+                contentAlignment = Alignment.Center) { Icon(TfIcons.Download, null, tint = c.textSecondary) } }) { pick.launch(arrayOf("audio/*", "application/*", "text/*"), actions) }
         }
     }
     }

@@ -1,7 +1,9 @@
 package dev.trueform.player.ui
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -337,7 +339,7 @@ private fun Main(g: AppGraph) {
             override fun snack(message: String) { scope.launch { snackbar.showSnackbar(message) } }
             override fun export(p: Playlist) {
                 exporting = p.id
-                placeM3u.launch(p.name.replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".m3u8")
+                placeM3u.launch(p.name.replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".m3u8", this)
             }
             override fun closeSheet() { sheet = null }
             override fun expandPlayer() { openPlayer() }
@@ -457,6 +459,11 @@ private fun Main(g: AppGraph) {
         }
     }
     sheet?.let { SheetHost(it, ui, actions) }
+}
+
+/** Opens one of Android's file pages, or says that this phone has none: there the launch alone closed the app. */
+fun <I> ActivityResultLauncher<I>.launch(input: I, actions: UiActions) = try { launch(input) } catch (e: ActivityNotFoundException) {
+    actions.snack("This phone has no page to choose files on")
 }
 
 /** What screens may ask of the shell. */

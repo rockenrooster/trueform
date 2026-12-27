@@ -52,6 +52,7 @@ class Reorder(private val list: LazyListState, private val first: Int, private v
     internal var move: (Int, Int) -> Unit = { _, _ -> }
 
     fun take(row: Int) {
+        if (row < 0) return   // it went as the finger came down
         height = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first + row }?.size ?: return
         at = row
         offset = 0f

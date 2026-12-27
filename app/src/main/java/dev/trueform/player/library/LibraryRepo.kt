@@ -352,7 +352,8 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         /** The Songs tab's order: an artist's songs by album, an album's as on the record. */
         fun songOrder(sort: SongSort): Comparator<Track> {
             val title = byName<Track> { it.displayTitle }
-            val record = byName<Track> { it.album }.thenBy { it.folderId }.thenBy { it.discNo }.thenBy { it.trackNo }.then(title)
+            // two albums of one name apart, as [albumKey] tells them apart; one in a folder per disc stays whole
+            val record = byName<Track> { it.album }.thenBy { t -> t.albumArtist.ifEmpty { "f:${t.folderId}" } }.thenBy { it.discNo }.thenBy { it.trackNo }.then(title)
             return when (sort) {
                 SongSort.TITLE -> title
                 SongSort.ARTIST -> byName<Track> { it.displayArtist }.then(record)

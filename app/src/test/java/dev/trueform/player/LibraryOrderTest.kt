@@ -38,6 +38,10 @@ class LibraryOrderTest {
         val twins = listOf(track("a1", "X", "Greatest Hits", no = 1, folder = 7), track("b1", "Y", "Greatest Hits", no = 1, folder = 8),
             track("a2", "X", "Greatest Hits", no = 2, folder = 7), track("b2", "Y", "Greatest Hits", no = 2, folder = 8))
         assertEquals(listOf("a1", "a2", "b1", "b2"), titles(SongSort.ALBUM, twins))
+        // an album in a folder per disc stays in the order of the discs, whatever numbers the folders got
+        val discs = listOf(track("d2", "X", "Set", no = 1, disc = 2, owner = "X", folder = 3), track("d1", "X", "Set", no = 1, disc = 1, owner = "X", folder = 9),
+            track("d1b", "Y", "Set", no = 2, disc = 1, owner = "X", folder = 9))
+        assertEquals(listOf("d1", "d1b", "d2"), titles(SongSort.ALBUM, discs))
     }
 
     @Test fun songsByTitleAndByDate() {
