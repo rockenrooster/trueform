@@ -1071,8 +1071,9 @@ Measured (the PC was busy with other sessions, so old and new were run in turn):
 - Thirty skips through songs without a stored waveform: 19 analysed within a minute and going on before, 4 now.
 - 20,000 songs: by artist or album 0.25–0.27 s (by title 0.72 s), every title for the queue about 0.1 s; off the main thread. A
   queue of 20,000 different songs opens within about a second on the emulator, with all titles.
-- Releases: unit tests 45–80 s and the APK 158–273 s in two Gradle runs, one after another. Now one run in which they overlap; what
-  that brings on GitHub is written below once the first release has run. `scripts\test.ps1`: 12.5 to 8.3 s with nothing to do, 17.9
+- Releases: tests and APK took 203 to 353 s in the five runs before (270 s on average, two Gradle runs one after another), 241 s with
+  build 91, the first in one run; the whole workflow 263 to 397 s before, 304 s now. Less than hoped: R8 alone needs about two
+  minutes and shares the runner's four cores with lint and the tests. `scripts\test.ps1`: 12.5 to 8.3 s with nothing to do, 17.9
   to 14.1 s with every test run again. The tests themselves are the same, 81 before and 111 now, and take 4 s.
 
 Checked:
@@ -1088,3 +1089,7 @@ Checked:
 
 Not checked: a phone (the owner wants emulators for now), so no frame times; a Chromecast; a real PC for sync (a stand-in server
 answered; `scripts\sync-emulator.sh` would have cleared the emulator's music); TalkBack by ear; Bluetooth and a car.
+
+Released as build 91 (27 December 2026): version code, checksum and signing certificate are right. On the emulator build 69 as
+published found it, downloaded and installed it by itself; songs, dates and the playlist were still there, the switches of the
+settings page moved at every tap, also after memory collections, and the theme changed at once.
