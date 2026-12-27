@@ -14,7 +14,8 @@ object TfIcons {
         .clearGroup()
         .build()
 
-    // Drawn for music sync in the same 960 grid (not from Material Symbols): a monitor, and an arrow up into a tray.
+    // Drawn in the same 960 grid (not from Material Symbols): two arrows, up and down; for music sync a monitor, and an arrow up into a tray.
+    val Reorder by lazy { icon("Reorder", "M320-440v-247l-64 64q-12 12-28 12t-28-12q-12-12-12-28t12-28l132-132q12-12 28-12t28 12l132 132q12 12 12 28t-12 28q-12 12-28 12t-28-12l-64-64v247q0 17-11.5 28.5T360-400q-17 0-28.5-11.5T320-440Zm240 167v-247q0-17 11.5-28.5T600-560q17 0 28.5 11.5T640-520v247l64-64q12-12 28-12t28 12q12 12 12 28t-12 28L628-149q-12 12-28 12t-28-12L440-281q-12-12-12-28t12-28q12-12 28-12t28 12l64 64Z") }
     val Computer by lazy { icon("Computer", "M160-800h640q40 0 60 20t20 60v320q0 40-20 60t-60 20H560v80h80q17 0 28.5 11.5T680-200q0 17-11.5 28.5T640-160H320q-17 0-28.5-11.5T280-200q0-17 11.5-28.5T320-240h80v-80H160q-40 0-60-20t-20-60v-320q0-40 20-60t60-20ZM160-720v320h640v-320H160Z") }
     val Upload by lazy { icon("Upload", "M440-367v-273l-90 90q-12 12-28 12t-28-12q-12-12-12-28.5t12-28.5l158-158q6-6 13-8.5t15-2.5q8 0 15 2.5t13 8.5l158 158q12 12 12 28.5T676-550q-12 12-28 12t-28-12l-90-90v273q0 17-11.5 28.5T480-327q-17 0-28.5-11.5T440-367ZM240-160q-33 0-56.5-23.5T160-240v-80q0-17 11.5-28.5T200-360q17 0 28.5 11.5T240-320v80h480v-80q0-17 11.5-28.5T760-360q17 0 28.5 11.5T800-320v80q0 33-23.5 56.5T720-160H240Z") }
     val Play by lazy { icon("Play", "M320-273v-414q0-17 12-28.5t28-11.5q5 0 10.5 1.5T381-721l326 207q9 6 13.5 15t4.5 19q0 10-4.5 19T707-446L381-239q-5 3-10.5 4.5T360-233q-16 0-28-11.5T320-273Z") }

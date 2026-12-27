@@ -70,4 +70,23 @@ class LibraryOrderTest {
         assertEquals("Queen", LibraryRepo.artistOf(listOf(track("a", "Queen"), track("b", "Queen"), track("c", "Bowie"))))
         assertEquals("Sampler", LibraryRepo.artistOf(listOf(track("a", "Queen", owner = "Sampler"), track("b", "Bowie", owner = "Sampler"))))
     }
+
+    /** A playlist's new order; null stands for a song whose file is missing. */
+    @Test fun aPlaylistPutInOrder() {
+        fun put(now: List<Long?>, wanted: List<Long>) = LibraryRepo.reordered(now, wanted).map { now[it] }
+        assertEquals(listOf<Long?>(3, 1, 2), put(listOf(1, 2, 3), listOf(3, 1, 2)))
+        assertEquals(listOf<Long?>(3, null, 1, 2, null), put(listOf(1, null, 2, 3, null), listOf(3, 1, 2)))   // the missing ones keep their places
+        assertEquals(listOf(2, 0, 1), LibraryRepo.reordered(listOf(5L, 5L, 6L), listOf(6, 5, 5)))             // a song that is there twice
+        assertEquals(listOf<Long?>(9, 2, 1), put(listOf(9, 1, 2), listOf(2, 1)))                              // 9 came in meanwhile: it stays
+        assertEquals(listOf<Long?>(3, 1), put(listOf(1, 3), listOf(3, 7, 1)))                                 // 7 went meanwhile
+        assertEquals(emptyList<Long?>(), put(emptyList(), listOf(1)))
+        // whatever the order: nothing is lost, nothing is there twice
+        val rnd = Random(7)
+        repeat(300) {
+            val now = List(rnd.nextInt(12)) { if (rnd.nextInt(4) == 0) null else rnd.nextLong(1, 6) }
+            val order = LibraryRepo.reordered(now, now.filterNotNull().shuffled(rnd).drop(rnd.nextInt(2)))
+            assertEquals(now.indices.toList(), order.sorted())
+            now.forEachIndexed { i, id -> if (id == null) assertEquals(i, order[i]) }
+        }
+    }
 }

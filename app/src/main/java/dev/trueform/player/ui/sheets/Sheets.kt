@@ -209,10 +209,8 @@ private fun TrackActionsSheet(k: SheetKind.TrackActions, actions: UiActions) {
     ActionRow(TfIcons.Add, "Add to playlist") { actions.sheet(SheetKind.AddToPlaylist(listOf(t.id))) }
     if (k.playlistId != null) ActionRow(TfIcons.Delete, "Remove from this playlist") {
         g.io.launch {   // not the sheet's scope: it ends with the sheet
-            val before = g.library.playlistTracks(k.playlistId).map { it.id }
-            // the one the menu was opened on: a playlist may hold a song twice
-            g.library.setPlaylistTracks(k.playlistId, if (before.getOrNull(k.at) == t.id) before.filterIndexed { i, _ -> i != k.at } else before - t.id)
-            actions.undo("Removed from the playlist") { withContext(Dispatchers.IO) { g.library.setPlaylistTracks(k.playlistId, before) } }
+            val putBack = g.library.removeFromPlaylist(k.playlistId, t.id, k.at)
+            actions.undo("Removed from the playlist") { withContext(Dispatchers.IO) { putBack() } }
         }
         actions.closeSheet()
     }
@@ -429,7 +427,7 @@ private fun QueueSheet(ui: PlayerUi, actions: UiActions) {
     Column {
         T("Queue", Tf.type.title, modifier = Modifier.padding(horizontal = 20.dp))
         T("Playing from ${dev.trueform.player.ui.player.sourceLabel(q.source, ui.track)} · ${q.index + 1} of ${q.entries.size}" +
-            (remainingMs?.let { " · ${formatTotal(it)} left" } ?: ""), Tf.type.caption, c.textSecondary, Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            (remainingMs?.let { " · ${formatTotal(it)} left" } ?: ""), Tf.type.caption, c.textSecondary, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), maxLines = 2)
         LazyColumn(Modifier.heightIn(max = 520.dp), listState) {
             itemsIndexed(q.entries, key = { _, e -> e.id }) { i, e ->
                 val t = g.queue.trackOf(e)

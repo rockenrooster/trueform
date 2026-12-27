@@ -371,6 +371,19 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
             }
         }
 
+        /**
+         * What lies at each place once the songs of [now] (null: its file is missing) are in the order [wanted]: places in [now].
+         * The missing ones, and what [wanted] does not name, stay where they are.
+         */
+        fun reordered(now: List<Long?>, wanted: List<Long>): List<Int> {
+            val places = HashMap<Long, ArrayDeque<Int>>()
+            now.forEachIndexed { i, id -> if (id != null) places.getOrPut(id) { ArrayDeque() }.addLast(i) }
+            val order = wanted.mapNotNull { places[it]?.removeFirstOrNull() }
+            val moving = order.toSet()
+            val next = order.iterator()
+            return now.indices.map { if (it in moving) next.next() else it }
+        }
+
         const val VARIOUS = "Various artists"
 
         /**
@@ -412,13 +425,20 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
 
     fun playlistNameFlow(id: Long): Flow<String?> = watch(Db.Group.PLAYLISTS) { playlistName(id) }
 
-    fun playlistTracks(id: Long): List<Track> {
-        val entries = db.query("SELECT track_id, path FROM playlist_entries WHERE playlist_id = ? ORDER BY position", id) {
-            (if (it.isNull(0)) null else it.getLong(0)) to it.getString(1)
+    private class Entry(val position: Long, val trackId: Long?, val path: String)
+
+    private fun entries(id: Long): List<Entry> =
+        db.query("SELECT position, track_id, path FROM playlist_entries WHERE playlist_id = ? ORDER BY position", id) {
+            Entry(it.getLong(0), if (it.isNull(1)) null else it.getLong(1), it.getString(2))
         }
-        val byId = tracks(entries.mapNotNull { it.first })
-        return entries.mapNotNull { (tid, path) -> tid?.let { byId[it] } ?: trackByPath(path) }
+
+    /** The song of each entry; null where its file is missing. */
+    private fun songs(entries: List<Entry>): List<Track?> {
+        val byId = tracks(entries.mapNotNull { it.trackId })
+        return entries.map { e -> e.trackId?.let { byId[it] } ?: trackByPath(e.path) }
     }
+
+    fun playlistTracks(id: Long): List<Track> = songs(entries(id)).filterNotNull()
 
     fun playlistTracksFlow(id: Long): Flow<List<Track>> = watch(Db.Group.PLAYLISTS, Db.Group.TRACKS) { playlistTracks(id) }
 
@@ -469,17 +489,38 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         return add.size
     }
 
-    /** Replaces a playlist's entries (after a reorder or removal in the UI). */
-    fun setPlaylistTracks(id: Long, trackIds: List<Long>) {
-        val byId = tracks(trackIds)
+    private fun row(playlist: Long, position: Long, e: Entry) =
+        Db.values("playlist_id" to playlist, "position" to position, "track_id" to e.trackId, "path" to e.path)
+
+    /**
+     * Puts a playlist's songs in the order [trackIds] (as listed: a song that is in it twice is there twice). Songs whose files are
+     * missing are not listed and keep their places, for the day the files come back.
+     */
+    fun orderPlaylist(id: Long, trackIds: List<Long>) {
         db.tx {
-            delete("playlist_entries", "playlist_id = ?", arrayOf(id.toString()))
-            trackIds.forEachIndexed { i, t ->
-                val tr = byId[t] ?: return@forEachIndexed
-                insert("playlist_entries", null, Db.values("playlist_id" to id, "position" to i, "track_id" to t, "path" to tr.path))
-            }
+            val now = entries(id)
+            val order = reordered(songs(now).map { it?.id }, trackIds)
+            delete("playlist_entries", "playlist_id = ?", arrayOf("$id"))   // two can't share a place meanwhile
+            now.forEachIndexed { i, e -> insert("playlist_entries", null, row(id, e.position, now[order[i]])) }
         }
         db.changed(Db.Group.PLAYLISTS)
+    }
+
+    /** Takes song [trackId] out of a playlist, the one listed at [at] if it is there twice. Answers what puts it back (Undo). */
+    fun removeFromPlaylist(id: Long, trackId: Long, at: Int): () -> Unit {
+        val now = entries(id)
+        val listed = now.zip(songs(now)).filter { it.second != null }
+        val e = (listed.getOrNull(at)?.takeIf { it.second?.id == trackId } ?: listed.firstOrNull { it.second?.id == trackId } ?: return {}).first
+        db.writableDatabase.delete("playlist_entries", "playlist_id = ? AND position = ?", arrayOf("$id", "${e.position}"))
+        db.changed(Db.Group.PLAYLISTS)
+        return {
+            if (playlistName(id) != null) db.tx {
+                val taken = db.long("SELECT position FROM playlist_entries WHERE playlist_id = ? AND position = ?", id, e.position) != null
+                val end = (db.long("SELECT MAX(position) FROM playlist_entries WHERE playlist_id = ?", id) ?: -1L) + 1
+                insert("playlist_entries", null, row(id, if (taken) end else e.position, e))
+            }
+            db.changed(Db.Group.PLAYLISTS)
+        }
     }
 
     /** After a scan: entries whose track id vanished are linked again by path. False when none was. */

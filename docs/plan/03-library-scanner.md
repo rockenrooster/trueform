@@ -160,8 +160,10 @@ Natural comparator: digit runs compare as numbers, the rest case-insensitively t
 
 ## T5. Playlists
 
-- Create, rename, delete, add tracks, remove, reorder.
-- Entries store the track id **and** the path; after a scan, entries whose id vanished are re-linked by path.
+- Create, rename, delete, add tracks, remove, reorder ("Change order" in the page's top bar shows the queue's drag handles; saved
+  when a row is let go).
+- Entries store the track id **and** the path; after a scan, entries whose id vanished are re-linked by path. One whose file is
+  missing is not listed, and keeps its place through every reorder and removal (`reordered`, `removeFromPlaylist`).
 - Export and import `.m3u` / `.m3u8` (a playlist's menu: Android's "save as" page, as Android/data can't be opened by people;
   Playlists › Import a playlist: Android's file picker). A song is found by the end
   of its path, so a playlist made on the PC ("D:\Music\Queen\One.flac") works; relative paths start at the playlist's

@@ -82,6 +82,7 @@ import dev.trueform.player.ui.components.ArtImage
 import dev.trueform.player.ui.components.ArtKey
 import dev.trueform.player.ui.components.Breadcrumbs
 import dev.trueform.player.ui.components.ContentPadding
+import dev.trueform.player.ui.components.DragHandle
 import dev.trueform.player.ui.components.EmptyState
 import dev.trueform.player.ui.components.FastScrollBox
 import dev.trueform.player.ui.components.FormatPill
@@ -93,11 +94,13 @@ import dev.trueform.player.ui.components.PlayingBars
 import dev.trueform.player.ui.components.SectionTitle
 import dev.trueform.player.ui.components.T
 import dev.trueform.player.ui.components.Tabs
+import dev.trueform.player.ui.components.TextBtn
 import dev.trueform.player.ui.components.TfIcons
 import dev.trueform.player.ui.components.formatDuration
 import dev.trueform.player.ui.components.formatTotal
 import dev.trueform.player.ui.components.initial
 import dev.trueform.player.ui.components.plural
+import dev.trueform.player.ui.components.rememberReorder
 import dev.trueform.player.ui.player.PlayerUi
 import dev.trueform.player.ui.sheets.CastButton
 import dev.trueform.player.ui.sheets.SheetKind
@@ -302,7 +305,8 @@ private fun rememberTabGrid(toTop: Flow<Unit>): LazyGridState =
 
 @UnstableApi
 @Composable
-fun TrackRow(t: Track, current: Boolean, ui: PlayerUi, showNumber: Boolean = false, second: String = t.displayArtist, onLongClick: () -> Unit, onClick: () -> Unit) {
+fun TrackRow(t: Track, current: Boolean, ui: PlayerUi, showNumber: Boolean = false, second: String = t.displayArtist,
+             handle: (@Composable () -> Unit)? = null, onLongClick: () -> Unit, onClick: () -> Unit) {
     val names = dev.trueform.player.ui.components.LocalShowFileNames.current
     val c = Tf.colors
     ListRow(
@@ -320,6 +324,7 @@ fun TrackRow(t: Track, current: Boolean, ui: PlayerUi, showNumber: Boolean = fal
             t.rowPill?.let { FormatPill(it) }
             // a mark only, at the row's end so the marks line up (given in the player)
             if (t.thumbsUp) Icon(TfIcons.ThumbUpFilled, "Thumbs up", Modifier.size(16.dp), tint = c.accent)
+            handle?.invoke()
         },
         onLongClick = onLongClick,
         onClick = onClick,
@@ -594,6 +599,7 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
     val playlistName by remember(dest) { if (dest is Dest.Playlist) g.library.playlistNameFlow(dest.id) else flowOf("") }.collectAsState("")
     val q by g.queue.state.collectAsState()
     val list = tracks
+    var ordering by remember(dest) { mutableStateOf(false) }   // "Change order": the rows have handles
     val title = when (dest) {
         is Dest.Album -> list?.firstOrNull()?.album ?: ""
         is Dest.Artist -> dest.name
@@ -611,6 +617,8 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(TfIcons.Back, "Back") { actions.back() }
             T(title, Tf.type.title, modifier = Modifier.weight(1f).padding(start = 4.dp))
+            if (dest is Dest.Playlist && ordering) TextBtn("Done") { ordering = false }
+            else if (dest is Dest.Playlist && list != null && list.size > 1) IconBtn(TfIcons.Reorder, "Change order") { ordering = true }
             if (dest is Dest.Playlist) IconBtn(TfIcons.More, "Playlist options") {
                 actions.sheet(SheetKind.PlaylistActions(dev.trueform.player.library.Playlist(dest.id, playlistName.orEmpty(), list?.size ?: 0)))
             }
@@ -629,8 +637,13 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
         }
         val state = rememberLazyListState()
         // a playlist may hold a song twice: the same key for both closed the app
-        val keys = remember(list) { val seen = HashMap<Long, Int>(); list.map { "${it.id}/${seen.merge(it.id, 1, Int::plus)}" } }
-        val playing = remember(list, q.current?.trackId) { list.indexOfFirst { it.id == q.current?.trackId }.let { if (it < 0) -1 else it + 1 } }
+        val listed = remember(list) { val seen = HashMap<Long, Int>(); list.map { "${it.id}/${seen.merge(it.id, 1, Int::plus)}" to it } }
+        // a row dragged changes places here at once; the order is saved when it is let go, and the library's answer takes over
+        var rows by remember { mutableStateOf(listed) }
+        val order = rememberReorder(state, { rows.size }, first = 1) { from, to -> rows = rows.toMutableList().apply { add(to, removeAt(from)) } }
+        LaunchedEffect(listed) { if (order.at < 0) rows = listed }
+        val playingId = q.current?.trackId
+        val playing = remember(rows, playingId) { rows.indexOfFirst { it.second.id == playingId }.let { if (it < 0) -1 else it + 1 } }
         FastScrollBox(state, Modifier.fillMaxSize(), playing = playing) {   // a long playlist or smart list; an album's order has no letters
         LazyColumn(Modifier.fillMaxSize(), state, contentPadding = ContentPadding) {
             item("header") {
@@ -652,13 +665,16 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            itemsIndexed(list, key = { i, _ -> keys[i] }) { i, t ->
-                SwipeRow(onPlayNext = { g.queue.insertNext(listOf(t.id)) }, onQueue = { g.queue.append(listOf(t.id)) }) {
-                    TrackRow(t, t.id == q.current?.trackId, ui, showNumber = dest is Dest.Album,
+            itemsIndexed(rows, key = { _, r -> r.first }) { i, (key, t) ->
+                val row = @Composable { handle: (@Composable () -> Unit)? ->
+                    TrackRow(t, t.id == playingId, ui, showNumber = dest is Dest.Album, handle = handle,
                         onLongClick = { actions.sheet(SheetKind.TrackActions(t, playlistId = (dest as? Dest.Playlist)?.id, at = i)) }) {
-                        scope.launch { g.controller(); g.queue.play(list.map { it.id }, i, source) }
+                        scope.launch { g.controller(); g.queue.play(rows.map { it.second.id }, i, source) }
                     }
                 }
+                if (ordering && dest is Dest.Playlist) Box(order.row(i).background(if (i == order.at) c.surface2 else c.bg)) {
+                    row { DragHandle(order, key, { rows.indexOfFirst { it.first == key } }) { rows.map { it.second.id }.let { ids -> g.io.launch { g.library.orderPlaylist(dest.id, ids) } } } }
+                } else SwipeRow(onPlayNext = { g.queue.insertNext(listOf(t.id)) }, onQueue = { g.queue.append(listOf(t.id)) }) { row(null) }
             }
         }
         }
