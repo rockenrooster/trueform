@@ -116,7 +116,7 @@ fun rememberArtColors(trackId: Long?): ArtColors? {
     val enabled by g.settings.flow(S.artworkColors).collectAsState(g.settings[S.artworkColors])
     // kept across a track change until the new artwork's colours are ready (no flash of the theme accent in between)
     var colors by remember(enabled) { mutableStateOf<ArtColors?>(null) }
-    LaunchedEffect(trackId, enabled, c.isDark) {
+    LaunchedEffect(trackId, enabled, c.isDark, g.artwork.version) {
         if (!enabled || trackId == null) { colors = null; return@LaunchedEffect }
         val bmp = g.artwork.track(trackId, 256) ?: run { colors = null; return@LaunchedEffect }
         val p = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Palette.from(bmp).generate() }

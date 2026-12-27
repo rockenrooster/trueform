@@ -38,6 +38,11 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         return out
     }
 
+    /** Which of [ids] the library has. */
+    fun existing(ids: Set<Long>): Set<Long> =
+        if (ids.size > 500) db.query("SELECT id FROM tracks") { it.getLong(0) }.filterTo(HashSet()) { it in ids }
+        else db.query("SELECT id FROM tracks WHERE id IN (${ids.joinToString(",")})") { it.getLong(0) }.toSet()
+
     fun trackByPath(path: String): Track? =
         db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE path = ?", path, map = Db::track).firstOrNull()
 
@@ -192,10 +197,9 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
     // --- playback info ---------------------------------------------------------------------------------------------
 
     /** Known length and ReplayGain gain for the data source; called off the main thread (M6 T7). */
-    fun playInfo(path: String): TrackPlayInfo {
-        val t = trackByPath(path)
-        return TrackPlayInfo(t?.id, t?.exactFrames, t?.sampleRate ?: 0, gainFor(t))
-    }
+    fun playInfo(path: String): TrackPlayInfo = playInfo(trackByPath(path))
+
+    fun playInfo(t: Track?) = TrackPlayInfo(t?.id, t?.exactFrames, t?.sampleRate ?: 0, gainFor(t))
 
     fun gainFor(t: Track?): Float {
         val mode = settings[S.replayGain]
@@ -227,7 +231,8 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
      * waveform stay with it even when the file name changes. The next scan files it under its new folder.
      */
     fun moveTrack(from: String, to: String) {
-        db.writableDatabase.update("tracks", Db.values("path" to to, "file_name" to to.substringAfterLast('/')), "path = ?", arrayOf(from))
+        val n = db.writableDatabase.update("tracks", Db.values("path" to to, "file_name" to to.substringAfterLast('/')), "path = ?", arrayOf(from))
+        if (n > 0) db.changed(Db.Group.TRACKS, Db.Group.CONTENT)
     }
 
     /**
@@ -235,15 +240,22 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
      * The copy keeps the PC's file date, and an edit made with the date kept often keeps the size too, so the scanner's
      * size-and-date check alone would keep the old tags.
      */
-    fun contentChanged(path: String) = db.tx {
-        delete("waveforms", "track_id IN (SELECT id FROM tracks WHERE path = ?)", arrayOf(path))
-        update("tracks", Db.values("meta_state" to 0, "exact_frames" to null, "art_hash" to null), "path = ?", arrayOf(path))
+    fun contentChanged(path: String) {
+        val n = db.tx {
+            delete("waveforms", "track_id IN (SELECT id FROM tracks WHERE path = ?)", arrayOf(path))
+            update("tracks", Db.values("meta_state" to 0, "exact_frames" to null, "art_hash" to null), "path = ?", arrayOf(path))
+        }
+        if (n > 0) db.changed(Db.Group.TRACKS, Db.Group.CONTENT)   // a new file has no row yet: the scan adds it
     }
+
+    /** A folder's picture changed: those held in memory are out of date (AppGraph points it at the artwork). */
+    @Volatile var onArtChanged: (() -> Unit)? = null
 
     /** A folder's picture changed (music sync added or replaced it): its tracks look their artwork up again. */
     fun forgetArt(dir: String) {
-        db.writableDatabase.execSQL("UPDATE tracks SET art_hash = NULL WHERE path LIKE ? ESCAPE '\\' AND path NOT LIKE ? ESCAPE '\\'",
+        val n = db.writableDatabase.update("tracks", Db.values("art_hash" to null), "path LIKE ? ESCAPE '\\' AND path NOT LIKE ? ESCAPE '\\'",
             arrayOf("${like(dir)}/%", "${like(dir)}/%/%"))
+        if (n > 0) { onArtChanged?.invoke(); db.changed(Db.Group.TRACKS) }
     }
 
     private fun like(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -375,11 +387,10 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         db.changed(Db.Group.PLAYLISTS)
     }
 
-    /** After a scan: entries whose track id vanished are linked again by path. */
-    fun relinkPlaylists() {
-        db.writableDatabase.execSQL("""UPDATE playlist_entries SET track_id = (SELECT id FROM tracks WHERE tracks.path = playlist_entries.path)
-            WHERE track_id IS NULL OR track_id NOT IN (SELECT id FROM tracks)""")
-    }
+    /** After a scan: entries whose track id vanished are linked again by path. False when none was. */
+    fun relinkPlaylists(): Boolean = db.writableDatabase.compileStatement(
+        """UPDATE playlist_entries SET track_id = (SELECT id FROM tracks WHERE tracks.path = playlist_entries.path)
+            WHERE track_id NOT IN (SELECT id FROM tracks) OR (track_id IS NULL AND path IN (SELECT path FROM tracks))""").use { it.executeUpdateDelete() > 0 }
 
     /** A playlist from an M3U file ([M3u.resolve]); answers how many songs it got and how many the library lacks. */
     fun importM3u(name: String, text: String, base: String): Pair<Int, Int> {

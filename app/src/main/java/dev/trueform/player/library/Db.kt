@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, VERSION) {
 
-    enum class Group { TRACKS, FOLDERS, PLAYLISTS, WAVEFORMS }
+    /** TRACKS: anything about a song; CONTENT only what its file says (it came, went or moved, its tags were read), not its plays. */
+    enum class Group { TRACKS, CONTENT, FOLDERS, PLAYLISTS, WAVEFORMS }
 
     private val versions = Group.entries.associateWith { MutableStateFlow(0L) }
     fun changes(g: Group): StateFlow<Long> = versions.getValue(g)

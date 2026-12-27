@@ -4,11 +4,14 @@ import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import dev.trueform.player.library.Artwork
+import dev.trueform.player.library.Db
+import dev.trueform.player.library.Folder
 import dev.trueform.player.library.LibraryRepo
 import dev.trueform.player.library.Track
 import dev.trueform.player.settings.AfterQueue
@@ -22,8 +25,11 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -54,10 +60,21 @@ class QueueController(
     /** Window size after the current entry; Chromecast uses fewer (07-chromecast.md T4). */
     var ahead: () -> Int = { WindowPlanner.AHEAD }
 
+    private val _songs = MutableStateFlow(0)
+    /** Moves on when songs of the queue changed in the library (renamed, edited, gone). */
+    val songs: StateFlow<Int> = _songs
+
     private val tracks = HashMap<Long, Track>()       // queue entries' tracks, for building items
     private var errorsInRow = 0
     private var countedEntry = -1L
     private var saveJob: Job? = null
+    /** The song playing when its file went: it finishes, then leaves the queue. */
+    private var leaving: Long? = null
+
+    init {
+        // half a second after the last change: a scan reads tags fifty at a time
+        scope.launch { library.db.changes(Db.Group.CONTENT).drop(1).collectLatest { delay(500); followLibrary() } }
+    }
 
     fun attach(p: Player) {
         if (::player.isInitialized) player.removeListener(this)
@@ -158,6 +175,39 @@ class QueueController(
         sync(reset = true, positionMs = pos)
         player.playWhenReady = playing
         player.prepare()
+    }
+
+    /**
+     * The library changed: queued songs may have been renamed, moved, edited or deleted since. Their copies here are read
+     * again and the player's items take the new titles, each with the address it has, so nothing is loaded again (the file is
+     * found by its song, [StreamOpener.openLocal]). Songs gone from the library and from the phone leave the queue. While
+     * casting nothing is sent to the receiver: it takes the new titles, and loses the songs, when the queue comes back.
+     */
+    private suspend fun followLibrary() {
+        val ids = _state.value.entries.mapTo(HashSet()) { it.trackId }
+        if (ids.isEmpty()) return
+        val held = HashMap(tracks)   // the map itself is the main thread's
+        val (now, gone) = withContext(Dispatchers.IO) {
+            val there = library.existing(ids)
+            // a file opened from outside the music folders has no row after a scan, and plays as long as it exists
+            library.tracks(held.keys) to ids.filterTo(HashSet()) { id -> id !in there && held[id]?.let { File(it.path).exists() } != true }
+        }
+        tracks.putAll(now)
+        if (now.any { (id, t) -> held[id] != t } || gone.isNotEmpty()) _songs.value++
+        if (player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) return
+        for (i in 0 until player.mediaItemCount) {
+            val old = player.getMediaItemAt(i)
+            val uri = old.localConfiguration?.uri ?: continue
+            val new = item(entryIdOf(old), old.mediaMetadata.extras?.getLong(EXTRA_TRACK_ID)) ?: continue
+            if (new.mediaMetadata != old.mediaMetadata) player.replaceMediaItem(i, new.buildUpon().setUri(uri).build())
+        }
+        leaving = _state.value.current?.trackId?.takeIf { it in gone }
+        dropTracks(gone - setOfNotNull(leaving))
+    }
+
+    /** Back from a Chromecast: what the library changed meanwhile. */
+    override fun onDeviceInfoChanged(deviceInfo: DeviceInfo) {
+        if (deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_LOCAL) scope.launch { followLibrary() }
     }
 
     // --- restore ---------------------------------------------------------------------------------------------------
@@ -271,6 +321,7 @@ class QueueController(
         }
         if (i != s.index) publish(s.copy(index = i))
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) errorsInRow = 0
+        leaving?.takeIf { it != _state.value.current?.trackId }?.let { leaving = null; dropTracks(listOf(it)) }
         autoAdvanceCheck()
         sync()
         notifyCurrent()
@@ -361,9 +412,8 @@ class QueueController(
         var src = s.source as? QueueSource.Folder ?: return
         var guard = 0
         while (s.entries.size - s.index - 1 < ahead() && guard++ < 50) {
-            val last = library.folder(src.lastFolderId) ?: break
-            val next = library.nextFolderAfter(last, src.recursive)
-            Log.d(TAG, "auto-advance after ${last.name} (recursive ${src.recursive}): ${next?.name ?: "end of library"}")
+            val next = nextFolder(s)
+            Log.d(TAG, "auto-advance after ${src.lastFolderId} (recursive ${src.recursive}): ${next?.name ?: "end of library"}")
             if (next == null) break
             var ids = library.tracksUnder(next.id, recursive = false)
             if (s.shuffle) ids = ids.shuffled()
@@ -371,6 +421,17 @@ class QueueController(
             s = model.append(s, ids, keepSource = true).copy(source = src)
         }
         if (s !== _state.value) publish(s)
+    }
+
+    /**
+     * The folder that plays after [s]; null when it does not go on, or at the end of the library. A folder renamed since has
+     * another id: then the folder of the queue's last song says where it ends. Reads the library.
+     */
+    fun nextFolder(s: QueueState): Folder? {
+        val src = s.source as? QueueSource.Folder ?: return null
+        library.folder(src.lastFolderId)?.let { return library.nextFolderAfter(it, src.recursive) }
+        val last = s.natural?.lastOrNull()?.let { id -> s.entries.firstOrNull { it.id == id } } ?: s.entries.lastOrNull() ?: return null
+        return library.track(last.trackId)?.let { library.folder(it.folderId) }?.let { library.nextFolderAfter(it, recursive = false) }
     }
 
     // --- persistence -----------------------------------------------------------------------------------------------
@@ -432,7 +493,9 @@ class QueueController(
                 .setIsPlayable(true)
                 .setExtras(extras)
                 .build()
-            return MediaItem.Builder().setMediaId(mediaId).setUri(Uri.fromFile(File(t.path))).setMediaMetadata(meta).build()
+            // the song's id goes along: its file is found by it when it has been renamed or moved (StreamOpener.openLocal)
+            val uri = Uri.fromFile(File(t.path)).buildUpon().fragment("${t.id}").build()
+            return MediaItem.Builder().setMediaId(mediaId).setUri(uri).setMediaMetadata(meta).build()
         }
 
         const val EXTRA_TRACK_ID = "trackId"

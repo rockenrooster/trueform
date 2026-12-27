@@ -3,6 +3,9 @@ package dev.trueform.player.library
 import android.content.Context
 import android.os.Environment
 import android.os.storage.StorageManager
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import dev.trueform.player.audio.TrackProbe
 import dev.trueform.player.settings.S
@@ -102,8 +105,8 @@ class Scanner(
     private val _finished = MutableSharedFlow<Summary>(extraBufferCapacity = 2)
     /** Scans asked for in Settings, when they end. */
     val finished: SharedFlow<Summary> = _finished
-    /** Tags were read again: pictures held in memory may be out of date (AppGraph points it at the artwork). */
-    @Volatile var onReread: (() -> Unit)? = null
+    /** These songs' tags were read: what is held in memory of their files may be out of date (AppGraph passes it on). */
+    @Volatile var onReread: ((Collection<Long>) -> Unit)? = null
     /** Wall-clock milliseconds of the last finished phases, for PROGRESS.md: walk, tags. */
     @Volatile var lastTimings: Pair<Long, Long> = 0L to 0L
 
@@ -167,7 +170,7 @@ class Scanner(
             db.tx { UserData.drop(this, gone.map { it.id }) }
             rebuildFolders(repo.scanRoots().filter { it.included && !File(it.path).let { f -> f.isDirectory && f.canRead() } }.map { it.path })
             repo.relinkPlaylists()
-            db.changed(Db.Group.TRACKS, Db.Group.FOLDERS, Db.Group.PLAYLISTS)
+            db.changed(Db.Group.TRACKS, Db.Group.CONTENT, Db.Group.FOLDERS, Db.Group.PLAYLISTS)
         }
         return gone.map { it.id } to rows.size - gone.size
     }
@@ -175,26 +178,43 @@ class Scanner(
     // --- the scan --------------------------------------------------------------------------------------------------
 
     private data class Found(val path: String, val name: String, val dir: String, val size: Long, val mtime: Long)
-    private data class Known(val id: Long, val path: String, val name: String, val size: Long, val mtime: Long, val folderId: Long)
+    private data class Known(val id: Long, val path: String, val name: String, val size: Long, val mtime: Long, val folderId: Long,
+                             val available: Boolean)
+
+    /** Tells the screens what changed, and only that: a scan that finds nothing new leaves every open list alone. */
+    private fun announce(songs: Boolean, folders: Boolean, playlists: Boolean) {
+        if (songs) db.changed(Db.Group.TRACKS, Db.Group.CONTENT)
+        if (folders) db.changed(Db.Group.FOLDERS)
+        if (playlists) db.changed(Db.Group.PLAYLISTS)
+    }
 
     private suspend fun run(full: Boolean): Summary {
         val roots = repo.scanRoots()
         val t0 = System.currentTimeMillis()
         if (roots.isEmpty()) return Summary(full, t0, problem = "No music folders yet: choose them under Music folders.")
 
-        val included = roots.filter { it.included }
-        val readable = included.filter { File(it.path).let { f -> f.isDirectory && f.canRead() } }.map { it.path }
-        val unreadable = included.map { it.path } - readable.toSet()
+        fun there(path: String) = File(path).let { it.isDirectory && it.canRead() }
+        val included = roots.filter { it.included }.map { it.path }
+        val walked = included.filter(::there)
 
         // Phase A: walk
-        val found = HashMap<String, Found>()
-        val visited = HashSet<String>()
-        for (root in readable) walk(File(root), roots, found, visited)
+        val walk = Walk(roots)
+        for (root in walked) {
+            val real = runCatching { File(root).canonicalPath }.getOrNull()
+            if (real == null || !walk(root, real, walk)) walk.unlisted += root
+        }
+        // A music folder that went while it was walked (an SD card taken out) counts as one that was not there.
+        val readable = walked.filter(::there)
+        val unreadable = included - readable.toSet()
+        val found = walk.found
+        if (readable.size < walked.size) found.keys.removeAll { under(it, unreadable.toSet()) }
+        val unlisted = walk.unlisted
+        if (unlisted.isNotEmpty()) Log.w(TAG, "could not look into ${unlisted.size} places, their songs stay: ${unlisted.take(3)}")
         _progress.value = Progress(Phase.WALKING, found = found.size, full = full)
 
         val known = HashMap<String, Known>()
-        db.query("SELECT id, path, file_name, size, mtime, folder_id FROM tracks") {
-            Known(it.getLong(0), it.getString(1), it.getString(2), it.getLong(3), it.getLong(4), it.getLong(5))
+        db.query("SELECT id, path, file_name, size, mtime, folder_id, available FROM tracks") {
+            Known(it.getLong(0), it.getString(1), it.getString(2), it.getLong(3), it.getLong(4), it.getLong(5), it.getInt(6) != 0)
         }.forEach { known[it.path] = it }
 
         fun underReadable(path: String) = readable.any { path.startsWith("$it/") }
@@ -210,22 +230,26 @@ class Scanner(
         val stale = ArrayList<String>()
         for (s in shorts) {
             val f = found[s.path]
-            if (f != null && f.size == s.size && f.mtime == s.mtime && s.durationMs < minMs) found.remove(s.path)
-            else if (!underUnreadable(s.path)) stale += s.path
+            if (f != null && f.size == s.size && sameTime(f.mtime, s.mtime) && s.durationMs < minMs) found.remove(s.path)
+            else if (!underUnreadable(s.path) && !under(s.path, unlisted)) stale += s.path
         }
         if (stale.isNotEmpty()) db.tx { for (p in stale) delete("short_files", "path = ?", arrayOf(p)) }
 
         val added = found.values.filter { it.path !in known }
-        val changed = found.values.filter { f -> known[f.path]?.let { it.size != f.size || it.mtime != f.mtime } == true }
-        val gone = known.values.filter { it.path !in found && !underUnreadable(it.path) && (underReadable(it.path) || !repo.isIncluded(it.path, roots)) }
+        val changed = found.values.filter { f -> known[f.path]?.let { it.size != f.size || !sameTime(it.mtime, f.mtime) } == true }
+        val gone = known.values.filter {
+            it.path !in found && !underUnreadable(it.path) && !under(it.path, unlisted) && (underReadable(it.path) || !repo.isIncluded(it.path, roots))
+        }
 
         // Moves: same name, size and time at a new path keep their row (play counts, playlists, waveform).
-        val goneByKey = gone.groupBy { Triple(it.name, it.size, it.mtime) }.mapValues { it.value.toMutableList() }
+        fun seconds(mtime: Long) = Math.floorDiv(mtime, 1000L)
+        val goneByKey = gone.groupByTo(HashMap()) { Triple(it.name, it.size, seconds(it.mtime)) }
         val moves = ArrayList<Pair<Known, Found>>()
         val reallyAdded = ArrayList<Found>()
         for (a in added) {
-            val m = goneByKey[Triple(a.name, a.size, a.mtime)]?.removeFirstOrNull()
-            if (m != null) moves += m to a else reallyAdded += a
+            val like = goneByKey[Triple(a.name, a.size, seconds(a.mtime))]
+            val m = like?.let { l -> l.firstOrNull { it.mtime == a.mtime } ?: l.firstOrNull { sameTime(it.mtime, a.mtime) } }
+            if (m != null) { like.remove(m); moves += m to a } else reallyAdded += a
         }
         val movedIds = moves.map { it.first.id }.toSet()
         val reallyGone = gone.filter { it.id !in movedIds }
@@ -234,6 +258,8 @@ class Scanner(
         val folderIds = upsertFolders(found.values.map { it.dir }.toSet(), roots)
         // Rows whose path was changed for them (music sync renames a file and its row together) join their new folder.
         val misplaced = found.values.mapNotNull { f -> known[f.path]?.takeIf { it.folderId != folderIds.getValue(f.dir) }?.let { it.id to folderIds.getValue(f.dir) } }
+        // Volumes that are missing keep their rows, marked unavailable; present ones are available again.
+        val switched = known.values.filter { it.available == (it.path !in found && underUnreadable(it.path)) }
         val now = System.currentTimeMillis()
         val ins = db.writableDatabase.compileStatement(
             "INSERT INTO tracks(path, folder_id, file_name, size, mtime, title, date_added) VALUES (?, ?, ?, ?, ?, '', ?)")
@@ -255,19 +281,18 @@ class Scanner(
             for ((k, f) in moves) update("tracks", Db.values("path" to f.path, "file_name" to f.name, "folder_id" to folderIds.getValue(f.dir)),
                 "id = ?", arrayOf(k.id.toString()))
             UserData.drop(this, reallyGone.map { it.id })
-            // Volumes that are missing keep their rows, marked unavailable; present ones are available again.
-            for (u in unreadable) execSQL("UPDATE tracks SET available = 0 WHERE path LIKE ? ESCAPE '\\'", arrayOf("${escape(u)}/%"))
-            for (r in readable) execSQL("UPDATE tracks SET available = 1 WHERE available = 0 AND path LIKE ? ESCAPE '\\'", arrayOf("${escape(r)}/%"))
+            for ((was, songs) in switched.groupBy { it.available }) for (some in songs.chunked(500))
+                execSQL("UPDATE tracks SET available = ${if (was) 0 else 1} WHERE id IN (${some.joinToString(",") { "${it.id}" }})")
         }
-        rebuildFolders(unreadable)
-        repo.relinkPlaylists()
-        db.changed(Db.Group.TRACKS, Db.Group.FOLDERS, Db.Group.PLAYLISTS)
+        announce(listOf(reallyAdded, changed, misplaced, moves, reallyGone, switched).any { it.isNotEmpty() },
+            rebuildFolders(unreadable), repo.relinkPlaylists())
         val t1 = System.currentTimeMillis()
         Log.i(TAG, "walk: ${found.size} files, +${reallyAdded.size} ~${changed.size} >${moves.size} -${reallyGone.size} in ${t1 - t0} ms")
 
         // Phase B: tags
         val pending = db.query(if (full) "SELECT id, path FROM tracks WHERE available = 1" else
             "SELECT id, path FROM tracks WHERE meta_state = 0 AND available = 1") { it.getLong(0) to it.getString(1) }
+            .filter { !under(it.second, unlisted) }   // not broken: read when their folder can be looked into again
         // A full rescan looks every picture up again too (an edited cover keeps the file's size and date as often as an
         // edited tag); pictures that did not change find their cache files again by their checksum.
         if (full) db.writableDatabase.execSQL("UPDATE tracks SET art_hash = NULL WHERE available = 1")
@@ -275,42 +300,62 @@ class Scanner(
         val addedPaths = reallyAdded.mapTo(HashSet()) { it.path }
         userData.giveBack(addedPaths)   // songs that came back (or came in from a copy): their thumbs up, plays and playlists
         // too short: out of the library and onto the list the walk skips (not counted as new when first seen either)
-        var newShort = 0
-        if (minMs > 0) {
-            val short = db.query("SELECT id, path FROM tracks WHERE meta_state = 1 AND duration_ms < ?", minMs) { it.getLong(0) to it.getString(1) }
-            newShort = short.count { it.second in addedPaths }
-            db.tx {
-                execSQL("""INSERT OR REPLACE INTO short_files(path, size, mtime, duration_ms)
-                    SELECT path, size, mtime, duration_ms FROM tracks WHERE meta_state = 1 AND duration_ms < ?""", arrayOf(minMs))
-                UserData.drop(this, short.map { it.first })
-            }
+        val short = if (minMs <= 0) emptyList() else
+            db.query("SELECT id, path FROM tracks WHERE meta_state = 1 AND duration_ms < ?", minMs) { it.getLong(0) to it.getString(1) }
+        val newShort = short.count { it.second in addedPaths }
+        if (short.isNotEmpty()) db.tx {
+            execSQL("""INSERT OR REPLACE INTO short_files(path, size, mtime, duration_ms)
+                SELECT path, size, mtime, duration_ms FROM tracks WHERE meta_state = 1 AND duration_ms < ?""", arrayOf(minMs))
+            UserData.drop(this, short.map { it.first })
         }
-        rebuildFolders(unreadable)
-        db.changed(Db.Group.TRACKS, Db.Group.FOLDERS)
-        if (pending.isNotEmpty() || full) onReread?.invoke()
+        if (pending.isNotEmpty() || short.isNotEmpty())   // else phase A left everything as it is
+            announce(songs = true, rebuildFolders(unreadable), short.isNotEmpty() && repo.relinkPlaylists())
+        if (pending.isNotEmpty()) onReread?.invoke(pending.map { it.first })
         val t2 = System.currentTimeMillis()
         lastTimings = (t1 - t0) to (t2 - t1)
         Log.i(TAG, "tags: ${pending.size} files in ${t2 - t1} ms")
         return Summary(full, t2, reallyAdded.size - newShort, changed.size, moves.size, reallyGone.size, pending.size, unreadableFiles, unreadable.size)
     }
 
-    private fun walk(dir: File, roots: List<LibraryRepo.Root>, out: HashMap<String, Found>, visited: HashSet<String>) {
-        val canonical = runCatching { dir.canonicalPath }.getOrNull() ?: return
-        if (!visited.add(canonical)) return   // no symlink loops
-        val entries = dir.listFiles() ?: return   // unreadable: treat as empty, delete nothing below (see run)
-        for (f in entries) {
-            val name = f.name
-            if (f.isDirectory) {
-                if (name.startsWith(".") || name == "Android") continue
-                if (!repo.isIncluded(f.path, roots) && roots.none { it.included && it.path.startsWith(f.path + "/") }) continue
-                walk(f, roots, out, visited)
-            } else {
-                val ext = name.substringAfterLast('.', "").lowercase()
-                if (ext !in EXTENSIONS || !repo.isIncluded(f.path, roots)) continue
-                out[f.path] = Found(f.path, name, dir.path, f.length(), f.lastModified())
+    /** What the walk found, and the places it could not look into: nothing at or below those counts as deleted (see run). */
+    private class Walk(val roots: List<LibraryRepo.Root>) {
+        val found = HashMap<String, Found>()
+        val unlisted = HashSet<String>()
+        val visited = HashSet<String>()
+    }
+
+    /**
+     * [dir], whose path without links is [real], and everything below it; false when it could not be listed. One lstat an
+     * entry gives its type, size and date (Android's storage answers each file-system call through another process); only a
+     * link needs its real path worked out.
+     */
+    private fun walk(dir: String, real: String, w: Walk): Boolean {
+        if (!w.visited.add(real)) return true   // no symlink loops, and a music folder inside another once
+        val names = File(dir).list() ?: return false
+        for (name in names) {
+            val audio = name.substringAfterLast('.', "").lowercase() in EXTENSIONS
+            if (!audio && (name.startsWith(".") || name == "Android")) continue
+            val path = "$dir/$name"
+            try {
+                val entry = Os.lstat(path)
+                val link = OsConstants.S_ISLNK(entry.st_mode)
+                val st = if (link) Os.stat(path) else entry
+                if (OsConstants.S_ISDIR(st.st_mode)) {
+                    if (name.startsWith(".")) continue
+                    if (!repo.isIncluded(path, w.roots) && w.roots.none { it.included && it.path.startsWith("$path/") }) continue
+                    // a folder deleted since its parent was listed is gone like any other; one that is still there stays
+                    if (!walk(path, if (link) File(path).canonicalPath else "$real/$name", w)) { Os.lstat(path); w.unlisted += path }
+                } else if (audio && repo.isIncluded(path, w.roots)) {
+                    w.found[path] = Found(path, name, dir, st.st_size, st.st_mtim.tv_sec * 1000 + st.st_mtim.tv_nsec / 1_000_000)
+                }
+            } catch (e: ErrnoException) {
+                if (e.errno != OsConstants.ENOENT) w.unlisted += path   // it is there, and can't be looked at now
+            } catch (e: java.io.IOException) {
+                w.unlisted += path   // a link whose real path can't be worked out
             }
         }
-        _progress.value = _progress.value.copy(found = out.size)
+        _progress.value = _progress.value.copy(found = w.found.size)
+        return true
     }
 
     /** Ids for every needed directory (inserting new ones); top folders are the included roots that hold them. */
@@ -340,25 +385,28 @@ class Scanner(
         return existing
     }
 
-    /** Parents, depth, counts, durations, cover track and library (depth-first, natural) order of every folder. */
-    private fun rebuildFolders(unreadableRoots: List<String>) {
-        val folders = db.query("SELECT id, path, name FROM folders") { Triple(it.getLong(0), it.getString(1), it.getString(2)) }
-        val idByPath = folders.associate { it.second to it.first }
+    /**
+     * Parents, depth, counts, durations, cover track and library (depth-first, natural) order of every folder. Writes the rows
+     * that differ; false when none did.
+     */
+    private fun rebuildFolders(unreadableRoots: List<String>): Boolean {
+        val folders = db.query("SELECT ${Db.FOLDER_COLUMNS} FROM folders", map = Db::folder)
+        val idByPath = folders.associate { it.path to it.id }
         val roots = repo.scanRoots()
         val tops = roots.filter { it.included }.map { it.path }.toSet()
         val parentOf = HashMap<Long, Long?>()
-        for ((id, path, _) in folders) {
-            val parentPath = if (path in tops) null else File(path).parent
-            parentOf[id] = parentPath?.let { idByPath[it] }
+        for (f in folders) {
+            val parentPath = if (f.path in tops) null else File(f.path).parent
+            parentOf[f.id] = parentPath?.let { idByPath[it] }
         }
         data class T(val id: Long, val folder: Long, val name: String, val dur: Long, val available: Boolean)
         val tracks = db.query("SELECT id, folder_id, file_name, duration_ms, available FROM tracks") {
             T(it.getLong(0), it.getLong(1), it.getString(2), it.getLong(3), it.getInt(4) != 0)
         }
         val direct = tracks.groupBy { it.folder }
-        val children = HashMap<Long?, MutableList<Triple<Long, String, String>>>()
-        for (f in folders) children.getOrPut(parentOf[f.first]) { ArrayList() } += f
-        children.values.forEach { l -> l.sortWith { a, b -> NaturalOrder.compare(a.third, b.third) } }
+        val children = HashMap<Long?, MutableList<Folder>>()
+        for (f in folders) children.getOrPut(parentOf[f.id]) { ArrayList() } += f
+        children.values.forEach { l -> l.sortWith { a, b -> NaturalOrder.compare(a.name, b.name) } }
 
         val totals = HashMap<Long, Pair<Int, Long>>()
         val cover = HashMap<Long, Long?>()
@@ -373,37 +421,48 @@ class Scanner(
             var dur = own.sumOf { it.dur }
             var c: Long? = own.minWithOrNull { a, b -> NaturalOrder.compare(a.name, b.name) }?.id
             for (child in children[id].orEmpty()) {
-                val (cn, cd) = visit(child.first, d + 1)
+                val (cn, cd) = visit(child.id, d + 1)
                 n += cn; dur += cd
-                if (c == null && cn > 0) c = cover[child.first]
+                if (c == null && cn > 0) c = cover[child.id]
             }
             totals[id] = n to dur
             cover[id] = c
             return n to dur
         }
-        for (top in children[null].orEmpty()) visit(top.first, 0)
+        for (top in children[null].orEmpty()) visit(top.id, 0)
 
+        val gone = ArrayList<Folder>()
+        val differ = ArrayList<Folder>()
+        for (f in folders) {
+            val (n, dur) = totals[f.id] ?: (0 to 0L)
+            val unavailable = unreadableRoots.any { f.path == it || f.path.startsWith("$it/") }
+            if (n == 0 && !unavailable) { gone += f; continue }
+            val now = f.copy(parentId = parentOf[f.id], depth = depth[f.id] ?: 0, tracksDirect = direct[f.id]?.size ?: 0, tracksTotal = n,
+                durationTotalMs = dur, dfsOrder = order[f.id] ?: 0, coverTrackId = cover[f.id],
+                subfolderCount = children[f.id]?.count { (totals[it.id]?.first ?: 0) > 0 } ?: 0, available = !unavailable)
+            if (now != f) differ += now
+        }
+        if (gone.isEmpty() && differ.isEmpty()) return false
         db.tx {
+            for (f in gone) delete("folders", "id = ?", arrayOf(f.id.toString()))
             val upd = compileStatement("""UPDATE folders SET parent_id = ?, depth = ?, tracks_direct = ?, tracks_total = ?,
                 duration_total = ?, dfs_order = ?, cover_track = ?, subfolders = ?, available = ? WHERE id = ?""")
-            for ((id, path, _) in folders) {
-                val (n, dur) = totals[id] ?: (0 to 0L)
-                val unavailable = unreadableRoots.any { path == it || path.startsWith("$it/") }
-                if (n == 0 && !unavailable) { delete("folders", "id = ?", arrayOf(id.toString())); continue }
+            for (f in differ) {
                 upd.clearBindings()
-                parentOf[id]?.let { upd.bindLong(1, it) } ?: upd.bindNull(1)
-                upd.bindLong(2, (depth[id] ?: 0).toLong())
-                upd.bindLong(3, direct[id]?.size?.toLong() ?: 0)
-                upd.bindLong(4, n.toLong())
-                upd.bindLong(5, dur)
-                upd.bindLong(6, (order[id] ?: 0).toLong())
-                cover[id]?.let { upd.bindLong(7, it) } ?: upd.bindNull(7)
-                upd.bindLong(8, children[id]?.count { (totals[it.first]?.first ?: 0) > 0 }?.toLong() ?: 0)
-                upd.bindLong(9, if (unavailable) 0 else 1)
-                upd.bindLong(10, id)
+                f.parentId?.let { upd.bindLong(1, it) } ?: upd.bindNull(1)
+                upd.bindLong(2, f.depth.toLong())
+                upd.bindLong(3, f.tracksDirect.toLong())
+                upd.bindLong(4, f.tracksTotal.toLong())
+                upd.bindLong(5, f.durationTotalMs)
+                upd.bindLong(6, f.dfsOrder.toLong())
+                f.coverTrackId?.let { upd.bindLong(7, it) } ?: upd.bindNull(7)
+                upd.bindLong(8, f.subfolderCount.toLong())
+                upd.bindLong(9, if (f.available) 1 else 0)
+                upd.bindLong(10, f.id)
                 upd.executeUpdateDelete()
             }
         }
+        return true
     }
 
     /** Reads the tags of [pending]; answers how many files could not be read. */
@@ -420,7 +479,7 @@ class Scanner(
                     if (batch.isEmpty()) return
                     db.tx { for ((id, v) in batch) update("tracks", v, "id = ?", arrayOf(id.toString())) }
                     batch.clear()
-                    db.changed(Db.Group.TRACKS)
+                    db.changed(Db.Group.TRACKS, Db.Group.CONTENT)
                 }
                 while (true) {
                     val i = next.getAndIncrement()
@@ -469,7 +528,7 @@ class Scanner(
             "rg_track_peak" to p.rgTrackPeak, "rg_album_gain" to p.rgAlbumGain, "rg_album_peak" to p.rgAlbumPeak,
             "meta_state" to 1, "date_added" to System.currentTimeMillis()), android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE)
         userData.giveBack(setOf(path))
-        db.changed(Db.Group.TRACKS)
+        db.changed(Db.Group.TRACKS, Db.Group.CONTENT)
         return repo.trackByPath(path)
     }
 
@@ -491,6 +550,27 @@ class Scanner(
         private const val TAG = "TFSCAN"
         private const val DEBOUNCE_MS = 2000L
         private const val PROBES = 3
+
+        /**
+         * Whether two of a file's dates are the same: File.lastModified() gave whole seconds on some Android versions and
+         * milliseconds on others, so one that has no milliseconds agrees with any in its second. (Told apart, an update of
+         * Android or of TrueForm would read every tag again and drop every waveform.)
+         */
+        fun sameTime(a: Long, b: Long): Boolean =
+            a == b || (Math.floorDiv(a, 1000L) == Math.floorDiv(b, 1000L) && (Math.floorMod(a, 1000L) == 0L || Math.floorMod(b, 1000L) == 0L))
+
+        /** Whether [path] is one of [places] or below one. */
+        fun under(path: String, places: Set<String>): Boolean {
+            if (places.isEmpty()) return false
+            var p = path
+            while (p !in places) {
+                val up = p.lastIndexOf('/')
+                if (up <= 0) return false
+                p = p.substring(0, up)
+            }
+            return true
+        }
+
         val EXTENSIONS = setOf("mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wma", "wav", "aif", "aiff",
             "ape", "wv", "mpc", "tta", "dsf", "dff", "mka", "ac3", "dts", "amr", "mp2", "caf", "w64")
     }

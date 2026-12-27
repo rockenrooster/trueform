@@ -59,11 +59,16 @@ class AppGraph(val app: Application) {
     val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val settings = Settings(app)
     val db by lazy { Db(app) }
-    val library by lazy { LibraryRepo(db, settings) }
+    val library: LibraryRepo by lazy { LibraryRepo(db, settings).also { it.onArtChanged = { artwork.forgetMemory() } } }
     /** Playlists, thumbs up and play counts beyond the files they belong to, and their copy for Android's backup. */
     val userData by lazy { UserData(library, java.io.File(app.filesDir, "library-backup.json")) }
-    val scanner by lazy { Scanner(app, db, library, settings, userData, io).also { it.onReread = { artwork.forgetMemory() } } }
-    val artwork by lazy { Artwork(app, library, settings) }
+    val scanner by lazy {
+        Scanner(app, db, library, settings, userData, io).also { s ->
+            // files that changed: their pictures, the lengths they were played with and their waveforms are looked up again
+            s.onReread = { ids -> artwork.forgetMemory(); streams.forget(); waveforms.forget(ids) }
+        }
+    }
+    val artwork: Artwork by lazy { Artwork(app, library, settings) }
     val dsp by lazy { DspController(app, settings, main) }
     val localDsp by lazy { DspChain { dsp.params } }
     val streams by lazy { StreamOpener(settings, library) }

@@ -9,6 +9,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import dev.trueform.player.TrueformApp
 import dev.trueform.player.audio.Native
 import dev.trueform.player.settings.ArtPrefer
@@ -33,6 +36,10 @@ class Artwork(private val context: Context, private val repo: LibraryRepo, priva
     @OptIn(ExperimentalCoroutinesApi::class)
     private val io = Dispatchers.IO.limitedParallelism(3)
 
+    /** Counts the times pictures were forgotten: a picture on screen is asked for again when it moves on. */
+    var version by mutableIntStateOf(0)
+        private set
+
     fun cached(key: String): Bitmap? = memory.get(key)
 
     suspend fun track(trackId: Long, size: Int): Bitmap? = load("t${trackId}_$size") { trackFile(trackId, size) }
@@ -42,11 +49,13 @@ class Artwork(private val context: Context, private val repo: LibraryRepo, priva
     /** From memory, else the cache file (made on first use); a file that does not decode is made again once. */
     private suspend fun load(key: String, file: () -> File?): Bitmap? {
         memory.get(key)?.let { return it }
+        val asked = version
         return withContext(io) {
             repeat(2) {
                 // no room left for the cache file, or none in the database: the placeholder, not the end of the app
                 val f = runCatching(file).onFailure { android.util.Log.w("TFART", "no picture for $key", it) }.getOrNull() ?: return@withContext null
-                decodeFile(f)?.let { memory.put(key, it); return@withContext it }
+                // forgotten while it was read: perhaps the old picture, not to be kept
+                decodeFile(f)?.let { if (asked == version) memory.put(key, it); return@withContext it }
                 f.delete()   // damaged: written by an older build while another request wrote the same file
             }
             null
@@ -81,8 +90,11 @@ class Artwork(private val context: Context, private val repo: LibraryRepo, priva
         return folder.coverTrackId?.let { trackFile(it, size) }
     }
 
-    /** Tags were read again (a scan, a file sync replaced): pictures held in memory are looked up again on next use. */
-    fun forgetMemory() = memory.evictAll()
+    /** Tags were read again, or a folder's picture changed: pictures held in memory, on screen too, are looked up again. */
+    fun forgetMemory() {
+        version++
+        memory.evictAll()
+    }
 
     fun clear() {
         memory.evictAll()

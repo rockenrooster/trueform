@@ -81,22 +81,33 @@ Single entry point `Scanner.request(reason, full = false)`; requests are debounc
 
 **Phase A — walk (fast, makes the library browsable within seconds):**
 
-1. For each included root that is mounted and readable, walk with `File.listFiles()`. Skip directories named
-   `Android`, names starting with `.`, and paths excluded by `scan_roots`. Follow no symlinks.
+1. For each included root that is mounted and readable, walk with `File.list()` and one `lstat` an entry (type, size and
+   date in one call; Android's storage answers each through another process). Skip directories named `Android`, names
+   starting with `.`, and paths excluded by `scan_roots`. A link is followed once: every folder is known by its path
+   without links, so neither a loop nor a music folder inside another is walked twice.
 2. Collect files whose extension is in: `mp3 flac m4a m4b aac ogg oga opus wma wav aif aiff ape wv mpc tta dsf dff
    mka ac3 dts amr mp2 caf w64`. Record path, size, mtime.
 3. Diff against the database by path:
    - new path → insert a row with `title = file name without extension`, `metaState = 0`.
-   - same path, different size or mtime → mark `metaState = 0`, clear `exactFrames`, `artHash`, delete its waveform.
+   - same path, different size or mtime → mark `metaState = 0`, clear `exactFrames`, `artHash`, delete its waveform. Two
+     dates are the same when equal, or equal in seconds and one of them has no milliseconds: `File.lastModified()`, which
+     the first versions stored, gives whole seconds on some Android versions (`Scanner.sameTime`; moves follow it too).
    - path gone → candidate for deletion.
    - **move detection**: a gone path and a new path with the same file name, size and mtime are one file that moved;
      update the row's path and folder instead of delete + insert (keeps play counts, playlists, waveform).
    - remaining gone paths under a scanned root → delete rows; what the owner did with those songs is kept (T8).
 4. Roots that are not mounted or not readable: do **not** delete anything; set `available = false` on their tracks
-   and folders. When they return, the walk sets `available = true` again.
+   and folders. When they return, the walk sets `available = true` again. A root that goes during the walk counts as one
+   of these. **A folder that can't be listed, or an entry whose `lstat` fails with anything but "no such file", is not
+   gone either:** nothing at or below it is deleted, taken for moved or read again (until 2026-12-26 a folder that could
+   not be listed for a moment lost its songs, and with them waveforms, exact lengths and the dates they were added).
 5. Rebuild `folders` from the track paths (every ancestor up to its root; the root itself is a top-level folder),
    with counts, total duration and `dfsOrder` (children sorted with the natural comparator, depth-first).
-6. Write in transactions of about 200 rows.
+6. Write in transactions of about 200 rows, and only rows that differ; tell the screens (`Db.changes`) only about what
+   changed. A scan that finds nothing new writes nothing and tells nobody, so open lists, the search index and the
+   library's backup copy stay as they are. Whoever else changes a row of `tracks` announces it (`moveTrack`,
+   `contentChanged`, `forgetArt`): no scan does it for them. `CONTENT` is the group for what a file says (it came, went,
+   moved, its tags were read), without plays and thumbs up: the queue follows it (02-playback-engine.md T5).
 
 **Phase B — metadata (background, three probes in parallel):**
 
@@ -201,7 +212,10 @@ files. No scan can bring them back, so:
 
 ## Tests
 
-- JVM: search and its ranking; `kept_songs` matching and the copy's format; M3U paths; natural comparator; `scan_roots` prefix rules; move detection; M3U parsing and writing; album grouping key.
+- JVM: search and its ranking; `kept_songs` matching and the copy's format; M3U paths; natural comparator; `scan_roots` prefix rules; dates of two Android versions; M3U parsing and writing; album grouping key.
+- Device: `ScannerWalkTest`, real scans of small folders in the app's storage into a library of its own: a folder that
+  can't be listed or looked into, a music folder that is not there, links and nested music folders, dates without
+  milliseconds, and that a scan without news changes and tells nothing.
 - Device (`androidTest`): build a tree under `getExternalFilesDir("scan-test")` from the M1 corpus (three levels,
   100 files by copying), then: counts and hierarchy; add, modify, delete and move files and rescan; an unreadable
   root keeps its rows with `available = false`; a root that reappears restores them; tags read correctly;
@@ -220,7 +234,7 @@ files. No scan can bring them back, so:
 
 ## Pitfalls
 
-- `listFiles()` returns null on unreadable directories; treat as empty and do not delete what was under them.
-- `mtime` granularity on FAT/exFAT SD cards is 2 s; compare exactly as stored, do not "fix" it.
+- `list()` returns null on unreadable directories; treat as empty and do not delete what was under them.
+- `mtime` granularity on FAT/exFAT SD cards is 2 s; compare as stored (T3, `sameTime`), do not "fix" it.
 - Never probe on the main thread; never hold a database transaction across a probe.
 - A playlist entry must survive its track being temporarily unavailable.

@@ -415,10 +415,7 @@ private fun QueueSheet(ui: PlayerUi, actions: UiActions) {
         q.entries.drop(q.index.coerceAtLeast(0)).sumOf { e -> g.queue.trackOf(e)?.durationMs ?: 0L }
     }
     val nextFolder by produceState<String?>(null, q.source, q.entries.size) {
-        val src = q.source as? QueueSource.Folder
-        value = if (src == null || q.repeat != Repeat.OFF) null else withContext(Dispatchers.IO) {
-            g.library.folder(src.lastFolderId)?.let { g.library.nextFolderAfter(it, src.recursive)?.name }
-        }
+        value = if (q.repeat != Repeat.OFF) null else withContext(Dispatchers.IO) { g.queue.nextFolder(q)?.name }
     }
     Column {
         T("Queue", Tf.type.title, modifier = Modifier.padding(horizontal = 20.dp))

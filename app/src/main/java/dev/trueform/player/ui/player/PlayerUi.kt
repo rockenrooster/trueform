@@ -39,6 +39,7 @@ class PlayerUi(private val g: AppGraph, scope: CoroutineScope) : Player.Listener
     init {
         p.addListener(this)
         refresh()
+        scope.launch { g.queue.songs.collect { refresh() } }   // the song playing was renamed or edited: no player event says so
         scope.launch {
             while (true) {
                 delay(1000)

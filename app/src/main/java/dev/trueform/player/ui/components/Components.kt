@@ -209,9 +209,12 @@ fun ArtImage(key: ArtKey?, seed: String, modifier: Modifier = Modifier, large: B
     val cacheKey = when (key) { is ArtKey.Track -> "t${key.id}_$size"; is ArtKey.Folder -> "f${key.id}_$size"; null -> "" }
     var bmp by remember(cacheKey) { mutableStateOf(if (key != null) g.artwork.cached(cacheKey) else null) }
     var tried by remember(cacheKey) { mutableStateOf(bmp != null) }
-    LaunchedEffect(cacheKey) {
-        if (key != null && bmp == null) {
+    val version = g.artwork.version   // moves on when a cover may have changed: asked for again, the old one shown until then
+    val made = remember(cacheKey) { intArrayOf(version) }
+    LaunchedEffect(cacheKey, version) {
+        if (key != null && (bmp == null || made[0] != version)) {
             bmp = when (key) { is ArtKey.Track -> g.artwork.track(key.id, size); is ArtKey.Folder -> g.artwork.folder(key.id, size) }
+            made[0] = version
         }
         tried = true
     }

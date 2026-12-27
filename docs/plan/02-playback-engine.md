@@ -184,7 +184,9 @@ natural order returns and `index` follows the current entry), `insertNext`, `app
 ### Window
 
 The player's playlist is always `entries[index - BACK .. index + AHEAD]`, clipped to the queue, with `BACK = 2`
-and `AHEAD = 30`. Each `MediaItem` has `mediaId = "q:<entryId>"`.
+and `AHEAD = 30`. Each `MediaItem` has `mediaId = "q:<entryId>"` and the song's id as its address's fragment
+(`file:///…/x.mp3#123`): the data source plays the song's file in the library, and the path as it stands only when the
+library has none (`StreamOpener.openLocal`). So a file renamed since it was queued still opens, also after a seek.
 
 `WindowPlanner.plan(playerIds, playerIndex, desired, desiredIndex)` (pure, JVM-tested) returns operations:
 
@@ -217,6 +219,11 @@ player list equal to the desired window.
   "Continue with the next folder" and the source is a folder, it appends the tracks of the next folder in library
   order (`LibraryRepo.nextFolderAfter`, M3), shuffled if shuffle is on, and updates `lastFolderId`. Because this
   happens 30 tracks early, the folder boundary is gapless.
+- Follows the library (2026-12-26): half a second after songs changed there (`Db.Group.CONTENT`) it reads its copies of
+  them again and gives the player's items their new titles with `replaceMediaItem`, each with the address it has, which
+  Media3 takes in place (`ProgressiveMediaSource.canUpdateMediaItem`): no gap, no jump. Songs gone from the library and
+  from the phone leave the queue; the one playing finishes first; a file opened from outside the music folders has no
+  row and stays while it exists. While casting nothing goes to the receiver; the queue catches up when it is back.
 - Persists through `ResumeStore` (below).
 
 ### `SessionPlayer`

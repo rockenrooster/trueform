@@ -26,8 +26,10 @@ import dev.trueform.player.audio.PcmEncoding
 import dev.trueform.player.audio.WavStream
 import dev.trueform.player.dsp.DspChain
 import dev.trueform.player.library.LibraryRepo
+import dev.trueform.player.library.TrackPlayInfo
 import dev.trueform.player.settings.S
 import dev.trueform.player.settings.Settings
+import java.io.File
 import java.io.IOException
 
 /**
@@ -38,12 +40,11 @@ class StreamOpener(private val settings: Settings, private val library: LibraryR
     private val lengths = LruCache<String, Long>(256)
 
     fun open(path: String, encoding: PcmEncoding, outRate: Int, maxRate: Int, processor: dev.trueform.player.audio.FrameProcessor? = null,
-             gain: Float? = null): WavStream {
-        val info = library.playInfo(path)
+             gain: Float? = null, info: TrackPlayInfo = library.playInfo(path), name: String = path): WavStream {
         val dec = NativeDecoder.open(path, outRate = outRate, maxRate = maxRate, quality = settings[S.resamplerQuality].code)
         try {
             dec.setGain(gain ?: info.gain)
-            val key = "$path@${dec.outRate}"
+            val key = "$name@${dec.outRate}"
             val known = lengths.get(key) ?: info.knownFrames?.takeIf { info.sourceRate > 0 }?.let {
                 if (dec.outRate == info.sourceRate) it else it * dec.outRate / info.sourceRate
             }
@@ -56,9 +57,17 @@ class StreamOpener(private val settings: Settings, private val library: LibraryR
         }
     }
 
-    /** Local playback: float32 at the user's output rate. */
-    fun openLocal(path: String): WavStream =
-        open(path, PcmEncoding.FLOAT32, settings[S.outputRate].hz, settings[S.maxRate].hz)
+    /**
+     * Local playback: float32 at the user's output rate. A queue item names its file and its song ([QueueController.mediaItem]):
+     * the song's file in the library now counts, as it may have been renamed or moved since (and another one may have its old
+     * name); without one there, the file as it is named.
+     */
+    fun openLocal(uri: Uri): WavStream {
+        val named = uri.path ?: throw IOException("no path in $uri")
+        val t = uri.fragment?.toLongOrNull()?.let(library::track)?.takeIf { it.path == named || File(it.path).exists() }
+        return open(t?.path ?: named, PcmEncoding.FLOAT32, settings[S.outputRate].hz, settings[S.maxRate].hz,
+            info = library.playInfo(t ?: library.trackByPath(named)), name = named)
+    }
 
     fun forget() = lengths.evictAll()
 
@@ -77,8 +86,7 @@ class FfmpegWavDataSource(private val opener: StreamOpener) : BaseDataSource(fal
     override fun open(dataSpec: DataSpec): Long {
         uri = dataSpec.uri
         transferInitializing(dataSpec)
-        val path = dataSpec.uri.path ?: throw IOException("no path in ${dataSpec.uri}")
-        val s = opener.openLocal(path)
+        val s = opener.openLocal(dataSpec.uri)
         stream = s
         s.seek(dataSpec.position)
         remaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length else s.length - dataSpec.position

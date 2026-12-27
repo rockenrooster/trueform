@@ -205,6 +205,8 @@ class WaveformRepo(private val db: Db, private val library: LibraryRepo, private
     private var running: Long? = null
     private var job: Job? = null
     private var current: Long? = null
+    /** The current track and the next two, as the queue last said. */
+    private var ahead: List<Long> = emptyList()
 
     /** Milliseconds the last full analysis took, for PROGRESS.md. */
     @Volatile var lastAnalysisMs = 0L
@@ -223,7 +225,11 @@ class WaveformRepo(private val db: Db, private val library: LibraryRepo, private
     @Synchronized
     fun prepare(trackIds: List<Long>, keepCurrent: Boolean = false) {
         if (trackIds.isEmpty()) return
-        if (!keepCurrent) current = trackIds.first()
+        if (!keepCurrent) {
+            current = trackIds.first()
+            ahead = trackIds
+            pending.retainAll { wanted(it) }   // what was only skipped past: thirty skips left ninety tracks to work through
+        }
         pending.removeAll(trackIds.toSet())
         trackIds.reversed().forEach { pending.addFirst(it) }
         val r = running
@@ -231,6 +237,25 @@ class WaveformRepo(private val db: Db, private val library: LibraryRepo, private
             job?.cancel()   // the current track first
         }
         pump()
+    }
+
+    /** Still worth analysing: played now or soon, or on screen. */
+    private fun wanted(id: Long) = id in ahead || (flows[id]?.subscriptionCount?.value ?: 0) > 0
+
+    /**
+     * These songs' files were read again ([Scanner.onReread]). A changed file's waveform went from the database: what is held
+     * of it here goes too, and one played or on screen is made again. The others keep theirs.
+     */
+    fun forget(ids: Collection<Long>) {
+        val set = ids.toHashSet()
+        val held = synchronized(this) { (flows.keys + cache.snapshot().keys).filter { it in set } }
+        val changed = held.filter { load(it) == null }
+        if (changed.isEmpty()) return
+        synchronized(this) {
+            for (id in changed) { cache.remove(id); flows[id]?.value = null }
+            if (running in changed) job?.cancel()   // it reads the old file, or measures it by its old length
+            changed.filter(::wanted)
+        }.let { prepare(it, keepCurrent = true) }
     }
 
     @Synchronized
@@ -243,7 +268,7 @@ class WaveformRepo(private val db: Db, private val library: LibraryRepo, private
             try {
                 analyzeIfMissing(id)
             } catch (e: kotlinx.coroutines.CancellationException) {
-                synchronized(this@WaveformRepo) { if (id !in pending) pending.addLast(id) }
+                synchronized(this@WaveformRepo) { if (id !in pending && wanted(id)) pending.addLast(id) }
             } catch (e: Exception) {
                 Log.w("TFWAVE", "analysis failed for $id: ${e.message}")
             } finally {
@@ -263,6 +288,7 @@ class WaveformRepo(private val db: Db, private val library: LibraryRepo, private
         val t0 = System.currentTimeMillis()
         val flow = flowOf(id)
         val r = WaveformAnalyzer.analyze(t.path, t.durationMs) { partial -> flow.value = partial }
+        coroutineContext.ensureActive()   // cancelled at the very end (the file changed): not kept
         lastAnalysisMs = System.currentTimeMillis() - t0
         Log.i("TFWAVE", "analysed ${t.fileName} in $lastAnalysisMs ms (${r.frames} frames)")
         cache.put(id, r.data)
