@@ -42,7 +42,8 @@ Milestone = where the setting is implemented. Defaults are the values in force a
 
 Every write goes through `Settings.edit`, which also tells the flows. No listener on the SharedPreferences: they hold it weakly,
 and R8 removes a field that is only written, so in the released app the listener was collected and changes had no effect until
-the next start (found on 27 December 2026, in builds 1 to 69; `SettingsTest`).
+the next start (found on 27 December 2026 in build 69; `SettingsTest`). A row of the settings page reads its value as state
+(`valueOf`): its parameters don't change with the value, and Compose skips a composable whose parameters are the same.
 
 ### Library
 

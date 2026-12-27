@@ -90,7 +90,6 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<Setting<*>?>(null) }
-    val version by g.settings.version.collectAsState()
 
     val exportSettings = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         // not the page's scope: leaving the page cut the file short
@@ -184,10 +183,7 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
                         trailing = { Icon(TfIcons.ChevronRight, null, tint = c.textTertiary) }) { actions.open(Dest.Settings(cat)) }
                 }
             } else {
-                items(rows, key = { it.key }) { s ->
-                    @Suppress("UNUSED_EXPRESSION") version
-                    SettingItem(g, s, onEdit = { editing = it }, onAction = { run(it) })
-                }
+                items(rows, key = { it.key }) { s -> SettingItem(g, s, onEdit = { editing = it }, onAction = { run(it) }) }
             }
         }
     }
@@ -205,25 +201,30 @@ private fun visible(g: AppGraph, s: Setting<*>): Boolean = when (s.category) {
     else -> true
 }
 
+/**
+ * A setting's value for its row, as state. The row's parameters stay the same when it changes, so Compose skipped the row: a switch
+ * stayed where it was, and a second tap stored the same value again.
+ */
+@Composable
+private fun <T> valueOf(g: AppGraph, s: Setting<T>): T = remember(s) { g.settings.flow(s) }.collectAsState(g.settings[s]).value
+
 @UnstableApi
 @Composable
 private fun SettingItem(g: AppGraph, s: Setting<*>, onEdit: (Setting<*>) -> Unit, onAction: (Action) -> Unit) {
-    val c = Tf.colors
     val reset = { g.settings.reset(s) }
     when (s) {
         is Toggle -> {
-            val v = g.settings[s]
+            val v = valueOf(g, s)
             SettingRow(s.title, s.summary, trailing = { TfSwitch(v, s.title) { g.settings[s] = it } }, onLongClick = reset) { g.settings[s] = !v }
         }
-        is Choice<*> -> SettingRow(s.title, s.labelOf(g.settings[s]), onLongClick = reset) { onEdit(s) }
-        is Number -> SettingRow(s.title, "${g.settings[s]} ${s.unit}" + (s.summary?.let { "  ·  $it" } ?: ""), onLongClick = reset) { onEdit(s) }
-        is Decibels -> SettingRow(s.title, "%+.1f dB".format(g.settings[s]), onLongClick = reset) { onEdit(s) }
+        is Choice<*> -> SettingRow(s.title, s.labelOf(valueOf(g, s)), onLongClick = reset) { onEdit(s) }
+        is Number -> SettingRow(s.title, "${valueOf(g, s)} ${s.unit}" + (s.summary?.let { "  ·  $it" } ?: ""), onLongClick = reset) { onEdit(s) }
+        is Decibels -> SettingRow(s.title, "%+.1f dB".format(valueOf(g, s)), onLongClick = reset) { onEdit(s) }
         is Text -> SettingRow(s.title, s.summary, onLongClick = reset) { onEdit(s) }
         is Action -> if (s.key == S.rescan.key || s.key == S.fullRescan.key) ScanRow(g, s, onAction) else SettingRow(s.title, s.summary) { onAction(s) }
         is Info -> SettingRow(s.title, AppInfo.value(g, s.key))
         else -> Unit
     }
-    @Suppress("UNUSED_EXPRESSION") c
 }
 
 /** Rescan now / Full rescan: what the scan is doing, then what the last one found (the snackbar says it too). */
