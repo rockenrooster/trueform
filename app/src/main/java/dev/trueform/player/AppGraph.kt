@@ -110,6 +110,7 @@ class AppGraph(val app: Application) {
     private var savedQueue: Deferred<Pair<ResumeStore.Saved, Map<Long, Track>>?>? = io.async { db.writableDatabase; userData.restoreIfNew(); queue.readSaved() }
     init {
         io.launch { dev.trueform.player.audio.NativeCheck.loaded }   // the audio library, 5 MB, before the player's creation asks for it
+        io.launch { dsp }   // the saved curves
         io.launch { runCatching { dev.trueform.player.system.Shortcuts.publish(app) } }
         io.launch {   // a minute after the last change (a song played, a thumbs up, a playlist edited, a scan)
             savedQueue?.join()   // a new library takes the copy in before it is written again
@@ -182,6 +183,10 @@ class AppGraph(val app: Application) {
     /** Settings that change the live player or the stream (docs/plan/09-settings.md "Applies"). */
     private fun watchPlayerSettings() {
         exoPlayer.addListener(focusAndNoisy)
+        // The output's own EQ from the first note on. (Only the open player screen followed the outputs: started from headphones
+        // or a car, the EQ of the last output stayed.) Turning "Remember EQ per output" on or off applies at once.
+        outputs.evaluate()
+        main.launch { settings.flow(S.eqPerOutput).drop(1).collect { dsp.switchRoute(outputs.key.value, outputs.label.value ?: "", it) } }
         main.launch { settings.flow(S.resumeOnConnect).collect { BluetoothResume.setEnabled(app, it) } }
         main.launch {
             settings.flow(S.respectFocus).drop(1).collect { exoPlayer.setAudioAttributes(PlayerFactory.attributes(), it) }

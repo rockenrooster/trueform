@@ -6,15 +6,27 @@ import dev.trueform.player.dsp.Coeffs
 import dev.trueform.player.dsp.DspChain
 import dev.trueform.player.dsp.DspParams
 import dev.trueform.player.dsp.EqDesign
+import dev.trueform.player.dsp.EqMode
 import dev.trueform.player.dsp.EqPreset
+import dev.trueform.player.dsp.EqState
 import dev.trueform.player.dsp.FilterSpec
 import dev.trueform.player.dsp.FilterType
+import dev.trueform.player.dsp.LastWins
 import dev.trueform.player.dsp.Limiter
 import dev.trueform.player.dsp.ToneTuning
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -27,6 +39,52 @@ import kotlin.random.Random
 /** docs/plan/06-dsp-equalizer.md, Tests (JVM). */
 class DspTest {
     private val rates = listOf(44100.0, 48000.0, 96000.0, 192000.0)
+
+    /** An earlier curve that takes longer never replaces a later one, and a change made during a run gets a run of its own. */
+    @Test
+    fun theLastChangeIsTheOneHeard() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val state = AtomicInteger(1)
+            val heard = LinkedBlockingQueue<Int>()
+            val began = Semaphore(0)
+            val gate = Semaphore(0)
+            val slow = AtomicInteger(1)   // the state whose curve waits at the gate
+            val w = LastWins(scope, { state.get().also { if (it == slow.get()) { began.release(); gate.acquire() } } }) { heard += it }
+
+            val first = thread { w.now() }   // another output, say, on one thread
+            began.acquire()
+            state.set(2)
+            w.now()                           // a setting on another, done first
+            gate.release()
+            first.join()
+            assertEquals(listOf(2), heard.toList())
+            heard.clear()
+
+            slow.set(3); state.set(3)
+            w.soon()                          // a slider
+            began.acquire()                   // its curve is being worked out ...
+            state.set(4)
+            w.soon()                          // ... when its last move comes
+            gate.release()
+            var last = 0
+            while (last != 4) last = heard.poll(5, TimeUnit.SECONDS) ?: throw AssertionError("the last move was lost, heard $last")
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun equalCurvesAreEqual() {
+        val a = EqState(on = true, gains = FloatArray(10) { it / 2f }, tone = floatArrayOf(1f, 0f, -1f, 2f), preset = "Mine")
+        val same = a.copy(gains = a.gains.copyOf(), tone = a.tone.copyOf())
+        assertEquals(a, same)
+        assertEquals(a.hashCode(), same.hashCode())
+        for (other in listOf(a.copy(on = false), a.copy(mode = EqMode.TONE), a.copy(gains = a.gains.copyOf().also { it[9] = 0f }),
+            a.copy(tone = a.tone.copyOf().also { it[0] = 0f }), a.copy(autoPreamp = false), a.copy(preampDb = 1f), a.copy(balance = 0.5f),
+            a.copy(mono = true), a.copy(preset = null), a.copy(presetModified = true), a.copy(layout = BandLayout.B5, gains = FloatArray(5))))
+            assertTrue("$other", a != other)
+    }
 
     private fun impulseResponse(k: Coeffs, n: Int): DoubleArray {
         val y = DoubleArray(n)

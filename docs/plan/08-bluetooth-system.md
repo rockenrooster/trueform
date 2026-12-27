@@ -79,7 +79,9 @@ Uses:
 
 - The player's output pill ("→ WH-1000XM5") and the Output sheet.
 - **Remember EQ per output** (setting, default on): table `output_profiles(routeKey PRIMARY KEY, label, state
-  JSON, lastUsed)`. On a route change: save the current EQ state under the old key, load the new key's state. A
+  JSON, lastUsed)` (built as `eq.json`: held in memory, written off the main thread in order). `OutputRoutes` starts with
+  the player, so the output's curve applies from the first note, also when playback starts from a headset or a car; turning
+  the setting on or off applies at once (off: one curve for all, the one in use). On a route change: save the current EQ state under the old key, load the new key's state. A
   route never seen before starts with a copy of the current state. The EQ screen shows "Profile: Bluetooth ·
   WH-1000XM5". The switch goes through `DspController`, so the chain crossfades. Settings → Equalizer lists the
   profiles (rename, delete).

@@ -1,11 +1,14 @@
 package dev.trueform.player.dsp
 
 import android.content.Context
+import android.util.Log
 import dev.trueform.player.settings.S
 import dev.trueform.player.settings.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +16,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 enum class EqMode { GRAPHIC, TONE }
 
@@ -36,8 +40,13 @@ data class EqState(
         .put("auto", autoPreamp).put("preamp", preampDb.toDouble()).put("balance", balance.toDouble()).put("mono", mono)
         .put("preset", preset ?: JSONObject.NULL).put("modified", presetModified)
 
-    override fun equals(other: Any?) = other is EqState && toJson().toString() == other.toJson().toString()
-    override fun hashCode() = toJson().toString().hashCode()
+    // by hand for the arrays, which a data class compares by identity
+    override fun equals(other: Any?) = other is EqState && on == other.on && mode == other.mode && layout == other.layout &&
+        gains.contentEquals(other.gains) && tone.contentEquals(other.tone) && autoPreamp == other.autoPreamp &&
+        preampDb == other.preampDb && balance == other.balance && mono == other.mono && preset == other.preset &&
+        presetModified == other.presetModified
+    override fun hashCode() = listOf(on, mode, layout, gains.contentHashCode(), tone.contentHashCode(), autoPreamp, preampDb, balance,
+        mono, preset, presetModified).hashCode()
 
     companion object {
         fun fromJson(o: JSONObject): EqState {
@@ -101,6 +110,29 @@ data class EqPreset(val name: String, val builtIn: Boolean, val mode: EqMode, va
 }
 
 /**
+ * Works something out of the state of now: [soon], changes within 10 ms in one go, or [now]; on any thread. The run that began
+ * last counts, however long an earlier one takes, and a change made during a run starts another (a slider's last move was lost
+ * when it came while the curve before it was being worked out).
+ */
+internal class LastWins<T>(scope: CoroutineScope, private val make: () -> T, private val take: (T) -> Unit) {
+    private val asked = Channel<Unit>(Channel.CONFLATED)
+    private val began = AtomicLong()
+    private var taken = 0L
+
+    init {
+        scope.launch(Dispatchers.Default) { for (a in asked) { delay(10); now() } }
+    }
+
+    fun soon() { asked.trySend(Unit) }
+
+    fun now() {
+        val n = began.incrementAndGet()   // before the state is read: who begins later has seen at least as much
+        val made = make()
+        synchronized(this) { if (n > taken) { taken = n; take(made) } }
+    }
+}
+
+/**
  * Owns the editable EQ state, persists it (per output when M8's profiles are on), and publishes immutable
  * [DspParams] for the audio threads (docs/plan/06-dsp-equalizer.md T6). Main thread for edits.
  */
@@ -108,7 +140,13 @@ class DspController(context: Context, private val settings: Settings, private va
     private val file = File(context.filesDir, "eq.json")
     private val presetsFile = File(context.filesDir, "presets.json")
 
-    private val _state = MutableStateFlow(load())
+    /** eq.json as it is or will be in a moment: each output's curve by its key, and "default". Guarded by itself. */
+    private val profiles = runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
+    /** One write at a time, in order: an output's change is saved twice in a row. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val writer = Dispatchers.IO.limitedParallelism(1)
+
+    private val _state = MutableStateFlow(runCatching { EqState.fromJson(profiles.getJSONObject("default")) }.getOrDefault(EqState()))
     val state: StateFlow<EqState> = _state
 
     @Volatile var params: DspParams = DspParams.NEUTRAL
@@ -125,25 +163,25 @@ class DspController(context: Context, private val settings: Settings, private va
     private val _routeLabel = MutableStateFlow<String?>(null)
     val routeLabel: StateFlow<String?> = _routeLabel
 
-    private var publishJob: Job? = null
+    private val publisher = LastWins(scope, ::paramsNow) { params = it; _paramsFlow.value = it }
     private var saveJob: Job? = null
 
     init {
-        publishNow()
+        publisher.now()
         scope.launch { settings.version.collect { republishIfSettingsChanged() } }
     }
 
     private var lastSettings: List<Any>? = null
     private fun republishIfSettingsChanged() {
         val l = listOf(settings[S.limiter], settings[S.limiterCeiling], settings[S.accurateBands], settings[S.gainRange])
-        if (l != lastSettings) { lastSettings = l; publishNow() }
+        if (l != lastSettings) { lastSettings = l; publisher.now() }
     }
 
     fun update(change: (EqState) -> EqState) {
         val next = change(_state.value)
         if (next == _state.value) return
         _state.value = next
-        publishSoon()
+        publisher.soon()
         saveSoon()
     }
 
@@ -171,7 +209,7 @@ class DspController(context: Context, private val settings: Settings, private va
     }
 
     fun applyPreset(p: EqPreset) = update {
-        if (p.mode == EqMode.TONE) it.copy(mode = EqMode.TONE, tone = p.tone.copyOf(), preset = p.name, presetModified = false)
+        if (p.mode == EqMode.TONE) it.copy(mode = EqMode.TONE, tone = p.tone.copyOf(), preset = p.name, presetModified = false, on = true)
         else it.copy(mode = EqMode.GRAPHIC, gains = EqDesign.convert(p.layout, p.gains, it.layout), preset = p.name, presetModified = false, on = true)
     }
 
@@ -206,39 +244,35 @@ class DspController(context: Context, private val settings: Settings, private va
         return imported.size
     }
 
-    /** Switches to the EQ saved for an output (M8); the current one is saved under the old key first. */
-    fun switchRoute(key: String, label: String, profiles: Boolean) {
-        if (!profiles) { _routeLabel.value = null; return }
-        if (key == routeKey && _routeLabel.value == label) return
+    /**
+     * The sound goes to output [key] now (M8): the EQ saved for it applies, the one in use is saved under the output before.
+     * Without [perOutput] every output has the one in use. Also when that setting changes: it applies at once.
+     */
+    fun switchRoute(key: String, label: String, perOutput: Boolean) {
+        val to = if (perOutput) key else "default"
+        val name = label.takeIf { perOutput }
+        if (to == routeKey && _routeLabel.value == name) return
         saveNow()
-        routeKey = key
-        _routeLabel.value = label
-        val stored = readProfiles().optJSONObject(key)
+        routeKey = to
+        _routeLabel.value = name
+        val stored = if (perOutput) synchronized(profiles) { profiles.optJSONObject(to) } else null
         if (stored != null) _state.value = EqState.fromJson(stored)
-        publishNow()
+        publisher.now()
         saveNow()
     }
 
-    fun profiles(): List<Pair<String, String>> {
-        val o = readProfiles()
-        return o.keys().asSequence().filter { it != "default" }.map { it to (o.optJSONObject(it)?.optString("label") ?: it) }.toList()
+    fun profiles(): List<Pair<String, String>> = synchronized(profiles) {
+        profiles.keys().asSequence().filter { it != "default" }.map { it to (profiles.optJSONObject(it)?.optString("label") ?: it) }.toList()
     }
 
-    @Synchronized fun deleteProfile(key: String) {   // with saveNow: both rewrite eq.json from what they read
-        val o = readProfiles(); o.remove(key); writeProfiles(o)
+    fun deleteProfile(key: String) {
+        synchronized(profiles) { profiles.remove(key) }
+        writeProfiles()
     }
 
     // --- publishing -----------------------------------------------------------------------------------------------
 
-    private fun publishSoon() {
-        if (publishJob?.isActive == true) return
-        publishJob = scope.launch(Dispatchers.Default) {
-            delay(10)
-            publishNow()
-        }
-    }
-
-    private fun publishNow() {
+    private fun paramsNow(): DspParams {
         val s = _state.value
         val filters = when (s.mode) {
             EqMode.GRAPHIC -> {
@@ -248,21 +282,17 @@ class DspController(context: Context, private val settings: Settings, private va
             }
             EqMode.TONE -> if (s.tone.all { it == 0f }) emptyList() else ToneTuning.specs(s.tone)
         }
-        val p = DspParams(s.on, filters, s.autoPreamp, s.preampDb, s.balance, s.mono, settings[S.limiter],
+        return DspParams(s.on, filters, s.autoPreamp, s.preampDb, s.balance, s.mono, settings[S.limiter],
             settings[S.limiterCeiling].db)
-        params = p
-        _paramsFlow.value = p
     }
 
     // --- persistence ------------------------------------------------------------------------------------------------
 
-    private fun load(): EqState = runCatching {
-        val o = readProfiles().optJSONObject("default") ?: return EqState()
-        EqState.fromJson(o)
-    }.getOrDefault(EqState())
-
-    private fun readProfiles(): JSONObject = runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
-    private fun writeProfiles(o: JSONObject) = writeWhole(file, o.toString())
+    private fun writeProfiles() {
+        scope.launch(writer) {   // what is there when its turn comes; a full disk keeps the old file
+            runCatching { writeWhole(file, synchronized(profiles) { profiles.toString() }) }.onFailure { Log.w("TFDSP", "eq.json was not written", it) }
+        }
+    }
 
     /** A new file in place of [f] in one step: the app killed halfway left a cut file, and its curves or presets lost. */
     private fun writeWhole(f: File, text: String) {
@@ -273,15 +303,16 @@ class DspController(context: Context, private val settings: Settings, private va
 
     private fun saveSoon() {
         saveJob?.cancel()
-        saveJob = scope.launch(Dispatchers.IO) { delay(500); saveNow() }
+        saveJob = scope.launch { delay(500); saveNow() }
     }
 
-    @Synchronized private fun saveNow() {
-        val o = readProfiles()
+    private fun saveNow() {
         val state = _state.value.toJson().put("label", _routeLabel.value ?: "")
-        o.put(routeKey, state)
-        if (routeKey != "default") o.put("default", state)   // the last used curve also starts the next unknown output
-        writeProfiles(o)
+        synchronized(profiles) {
+            profiles.put(routeKey, state)
+            if (routeKey != "default") profiles.put("default", state)   // the last used curve also starts the next unknown output
+        }
+        writeProfiles()
     }
 
     private fun loadPresets(): List<EqPreset> = runCatching {
