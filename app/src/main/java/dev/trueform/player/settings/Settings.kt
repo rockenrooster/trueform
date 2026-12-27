@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 /** Where a setting's change takes effect (docs/plan/09-settings.md). */
 enum class Applies { LIVE, RELOAD_STREAM, RESCAN, RECREATE_PLAYER, NEXT_START }
@@ -104,59 +105,56 @@ class Settings(context: Context) {
     private val _version = MutableStateFlow(0)
     /** Bumps on every change; [flow] maps it. */
     val version: StateFlow<Int> = _version
-    @Suppress("unused") // kept strongly: SharedPreferences holds listeners weakly
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> _version.value++ }
 
-    init {
-        prefs.registerOnSharedPreferenceChangeListener(listener)
+    /**
+     * Every write goes through here, and says itself that something changed. A listener on the preferences did: they hold it
+     * weakly, and in the released app, where R8 removes a field nobody reads, ours was gone soon after the start. A changed
+     * setting was stored then, and did nothing until TrueForm was started again.
+     */
+    private fun edit(change: SharedPreferences.Editor.() -> Unit) {
+        val before = prefs.all
+        val e = prefs.edit()
+        e.change()
+        e.apply()   // in memory at once, on the disk in a moment
+        if (prefs.all != before) _version.update { it + 1 }
     }
 
     operator fun <T> get(s: Setting<T>): T = s.read(prefs)
 
     operator fun <T> set(s: Setting<T>, v: T) {
-        if (!s.stored) return
-        prefs.edit().also { s.write(it, v) }.apply()
+        if (s.stored) edit { s.write(this, v) }
     }
 
     fun <T> flow(s: Setting<T>): Flow<T> = version.map { s.read(prefs) }.distinctUntilChanged()
 
     fun reset(s: Setting<*>) {
-        if (s.stored) prefs.edit().remove(s.key).apply()
+        if (s.stored) edit { remove(s.key) }
     }
 
-    /**
-     * Settings only, key by key: clear() also took the private values (the cast key every receiver's links hold, the crash
-     * report already offered), and Android 10 tells no listener about a clear(), so screens kept the old values.
-     */
-    fun resetAll() {
-        val e = prefs.edit()
-        for (k in prefs.all.keys) if (!k.startsWith("_")) e.remove(k)
-        e.apply()
-    }
+    /** Settings only: clear() also took the private values (the cast key every receiver's links hold, the crash report already offered). */
+    fun resetAll() = edit { for (k in prefs.all.keys) if (!k.startsWith("_")) remove(k) }
 
     fun setChoice(s: Choice<*>, v: Any?) {
-        if (v is Enum<*>) prefs.edit().putString(s.key, v.name).apply()
+        if (v is Enum<*>) edit { putString(s.key, v.name) }
     }
 
     /** Raw access for export and import (docs/plan/09-settings.md). */
     fun all(): Map<String, *> = prefs.all
-    fun putRaw(key: String, value: Any?) {
-        val e = prefs.edit()
+    fun putRaw(key: String, value: Any?) = edit {
         when (value) {
-            null -> e.remove(key)
-            is Boolean -> e.putBoolean(key, value)
-            is Int -> e.putInt(key, value)
-            is Long -> e.putLong(key, value)
-            is Float -> e.putFloat(key, value)
-            is Double -> e.putFloat(key, value.toFloat())
-            is String -> e.putString(key, value)
+            null -> remove(key)
+            is Boolean -> putBoolean(key, value)
+            is Int -> putInt(key, value)
+            is Long -> putLong(key, value)
+            is Float -> putFloat(key, value)
+            is Double -> putFloat(key, value.toFloat())
+            is String -> putString(key, value)
         }
-        e.apply()
     }
 
     /** Small private values that are not settings (the cast key, flags). */
     fun privateString(key: String): String? = prefs.getString("_$key", null)
-    fun putPrivateString(key: String, v: String?) = prefs.edit().putString("_$key", v).apply()
+    fun putPrivateString(key: String, v: String?) = edit { putString("_$key", v) }
     fun privateLong(key: String, def: Long = 0): Long = prefs.getLong("_$key", def)
-    fun putPrivateLong(key: String, v: Long) = prefs.edit().putLong("_$key", v).apply()
+    fun putPrivateLong(key: String, v: Long) = edit { putLong("_$key", v) }
 }
