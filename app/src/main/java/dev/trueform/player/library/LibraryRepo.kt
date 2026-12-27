@@ -38,6 +38,20 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         return out
     }
 
+    /** What the queue shows of a song. */
+    class Line(val title: String, val artist: String, val durationMs: Long)
+
+    /** Title, artist and length of songs, in one light query: for a queue of any length. */
+    fun lines(ids: Set<Long>): Map<Long, Line> {
+        val out = HashMap<Long, Line>(ids.size * 2)
+        val some = if (ids.size > 500) "" else " WHERE id IN (${ids.joinToString(",")})"
+        db.query("SELECT id, title, file_name, artist, album_artist, duration_ms FROM tracks$some") { c ->
+            val id = c.getLong(0)
+            if (id in ids) out[id] = Line(c.getString(1).ifBlank { c.getString(2).substringBeforeLast('.') }, c.getString(3).ifBlank { c.getString(4) }, c.getLong(5))
+        }
+        return out
+    }
+
     /** Which of [ids] the library has. */
     fun existing(ids: Set<Long>): Set<Long> =
         if (ids.size > 500) db.query("SELECT id FROM tracks") { it.getLong(0) }.filterTo(HashSet()) { it in ids }

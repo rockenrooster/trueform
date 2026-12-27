@@ -234,7 +234,11 @@ The seekbar itself is specified in `05-waveform-seekbar.md`.
 Header "Playing from Back in Black · 9 of 34 · 1 h 52 min left"; the list starts at the current entry (history
 above, scroll up to see it). Drag handle to reorder, swipe to remove, tap to jump. Footer chips: Shuffle, Repeat,
 Save as playlist, Clear. When auto-advance will apply, the last row reads "Then: next folder · Highway to Hell".
-For huge queues the list is lazy and reads `QueueState.entries` directly.
+For huge queues the list is lazy and reads `QueueState.entries` directly; titles, artists and lengths of all entries come
+from one light query (`LibraryRepo.lines`, 20,000 songs in well under a second), read again when songs join or change,
+not when rows change places. A swipe to the left removes a row as the lists' swipes work: past a quarter of the width
+"Remove" lights up in `danger` and ticks. A row held at the top or bottom edge scrolls the list, the faster the further
+over the edge (`Reorder`, shared with the playlist page).
 
 ### Equalizer
 

@@ -1,13 +1,7 @@
 package dev.trueform.player.ui.sheets
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,7 +29,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -49,13 +41,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import androidx.media3.common.util.UnstableApi
 import dev.trueform.player.library.Folder
 import dev.trueform.player.library.LibraryRepo
@@ -68,6 +56,7 @@ import dev.trueform.player.ui.UiActions
 import dev.trueform.player.ui.components.ArtImage
 import dev.trueform.player.ui.components.ArtKey
 import dev.trueform.player.ui.components.Chip
+import dev.trueform.player.ui.components.DragHandle
 import dev.trueform.player.ui.components.IconBtn
 import dev.trueform.player.ui.components.LocalGraph
 import dev.trueform.player.ui.components.PillButton
@@ -78,6 +67,9 @@ import dev.trueform.player.ui.components.TfIcons
 import dev.trueform.player.ui.components.formatDuration
 import dev.trueform.player.ui.components.formatTotal
 import dev.trueform.player.ui.components.plural
+import dev.trueform.player.ui.components.rememberReorder
+import dev.trueform.player.ui.library.Swipe
+import dev.trueform.player.ui.library.SwipeRow
 import dev.trueform.player.ui.player.PlayerUi
 import dev.trueform.player.ui.sync.deleteSheet
 import dev.trueform.player.ui.theme.Tf
@@ -407,47 +399,34 @@ private fun QueueSheet(ui: PlayerUi, actions: UiActions) {
     val q by g.queue.state.collectAsState()
     val ups by remember { g.library.thumbsUpIdsFlow() }.collectAsState(emptySet())
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (q.index - 1).coerceAtLeast(0))
-    val rowPx = with(LocalDensity.current) { 60.dp.toPx() }
-    var dragIndex by remember { mutableIntStateOf(-1) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    val remainingMs = remember(q) {
-        q.entries.drop(q.index.coerceAtLeast(0)).sumOf { e -> g.queue.trackOf(e)?.durationMs ?: 0L }
+    val order = rememberReorder(listState, { g.queue.state.value.entries.size }) { from, to -> g.queue.move(from, to) }
+    // The queue holds the songs around the one playing; every row needs a title, and the time left every length. Read again
+    // when songs join the queue or change in the library, not when rows change places.
+    val ids = remember(q.entries) { q.entries.mapTo(HashSet()) { it.trackId } }
+    val changed by g.queue.songs.collectAsState()
+    val lines by produceState(emptyMap<Long, LibraryRepo.Line>(), ids, changed) { value = withContext(Dispatchers.IO) { g.library.lines(ids) } }
+    val remainingMs = remember(q, lines) {
+        if (lines.isEmpty()) null else (q.index.coerceAtLeast(0) until q.entries.size).sumOf { i ->
+            q.entries[i].let { e -> lines[e.trackId]?.durationMs ?: g.queue.trackOf(e)?.durationMs ?: 0L }
+        }
     }
     val nextFolder by produceState<String?>(null, q.source, q.entries.size) {
         value = if (q.repeat != Repeat.OFF) null else withContext(Dispatchers.IO) { g.queue.nextFolder(q)?.name }
     }
     Column {
         T("Queue", Tf.type.title, modifier = Modifier.padding(horizontal = 20.dp))
-        T("Playing from ${dev.trueform.player.ui.player.sourceLabel(q.source, ui.track)} · ${q.index + 1} of ${q.entries.size} · ${formatTotal(remainingMs)} left",
-            Tf.type.caption, c.textSecondary, Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        T("Playing from ${dev.trueform.player.ui.player.sourceLabel(q.source, ui.track)} · ${q.index + 1} of ${q.entries.size}" +
+            (remainingMs?.let { " · ${formatTotal(it)} left" } ?: ""), Tf.type.caption, c.textSecondary, Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         LazyColumn(Modifier.heightIn(max = 520.dp), listState) {
             itemsIndexed(q.entries, key = { _, e -> e.id }) { i, e ->
                 val t = g.queue.trackOf(e)
-                val dragging = i == dragIndex
+                val line = lines[e.trackId]
                 QueueRow(
-                    title = t?.displayTitle ?: "…", subtitle = t?.displayArtist ?: "", trackId = e.trackId, current = i == q.index,
-                    past = i < q.index, thumbsUp = e.trackId in ups, modifier = Modifier.zIndex(if (dragging) 1f else 0f)
-                        .offset { IntOffset(0, if (dragging) dragOffset.roundToInt() else 0) }
-                        .background(if (dragging) c.surface2 else androidx.compose.ui.graphics.Color.Transparent),
-                    onRemove = { g.queue.remove(e.id) },
-                    handle = Modifier.pointerInput(e.id) {
-                        detectVerticalDragGestures(
-                            onDragStart = { dragIndex = q.entries.indexOfFirst { it.id == e.id }; dragOffset = 0f },
-                            onDragEnd = { dragIndex = -1; dragOffset = 0f },
-                            onDragCancel = { dragIndex = -1; dragOffset = 0f },
-                            onVerticalDrag = { ch, d ->
-                                ch.consume()
-                                dragOffset += d
-                                val from = dragIndex
-                                if (from >= 0) {
-                                    val steps = (dragOffset / rowPx).toInt()
-                                    if (steps != 0) {
-                                        val to = (from + steps).coerceIn(0, g.queue.state.value.entries.lastIndex)
-                                        if (to != from) { g.queue.move(from, to); dragIndex = to; dragOffset -= (to - from) * rowPx }
-                                    }
-                                }
-                            })
-                    },
+                    title = line?.title ?: t?.displayTitle ?: "…", subtitle = line?.artist ?: t?.displayArtist ?: "", trackId = e.trackId,
+                    current = i == q.index, past = i < q.index, thumbsUp = e.trackId in ups,
+                    modifier = order.row(i).background(if (i == order.at) c.surface2 else androidx.compose.ui.graphics.Color.Transparent),
+                    over = if (i == order.at) c.surface2 else c.surface1, onRemove = { g.queue.remove(e.id) },
+                    handle = { DragHandle(order, e.id, { g.queue.state.value.indexOf(e.id) }) },
                 ) { g.queue.jump(i) }
             }
             if (nextFolder != null) item {
@@ -465,15 +444,11 @@ private fun QueueSheet(ui: PlayerUi, actions: UiActions) {
 
 @Composable
 private fun QueueRow(title: String, subtitle: String, trackId: Long, current: Boolean, past: Boolean, thumbsUp: Boolean, modifier: Modifier,
-                     onRemove: () -> Unit, handle: Modifier, onClick: () -> Unit) {
+                     over: androidx.compose.ui.graphics.Color, onRemove: () -> Unit, handle: @Composable () -> Unit, onClick: () -> Unit) {
     val c = Tf.colors
-    val scope = rememberCoroutineScope()
-    val off = remember { Animatable(0f) }
-    Box(modifier.fillMaxWidth().height(60.dp)) {
-        Row(Modifier.fillMaxWidth().height(60.dp).offset { IntOffset(off.value.roundToInt(), 0) }
-            .draggable(rememberDraggableState { d -> scope.launch { off.snapTo((off.value + d).coerceAtMost(0f)) } }, Orientation.Horizontal,
-                onDragStopped = { if (off.value < -300f) onRemove() else off.animateTo(0f, tween(160)) })
-            .tfClickable(onClick = onClick).padding(start = 16.dp, end = 4.dp),
+    Box(modifier) {
+        SwipeRow(null, Swipe(TfIcons.Delete, "Remove", removes = true, run = onRemove), over) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).tfClickable(onClick = onClick).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ArtImage(ArtKey.Track(trackId), title, Modifier.size(40.dp))
             Column(Modifier.weight(1f)) {
@@ -481,7 +456,8 @@ private fun QueueRow(title: String, subtitle: String, trackId: Long, current: Bo
                 T(subtitle, Tf.type.caption, c.textSecondary)
             }
             if (thumbsUp) Icon(TfIcons.ThumbUpFilled, "Thumbs up", Modifier.size(16.dp), tint = c.accent)
-            Box(handle.size(48.dp), contentAlignment = Alignment.Center) { Icon(TfIcons.Drag, "Drag to reorder", tint = c.textTertiary) }
+            handle()
+        }
         }
     }
 }

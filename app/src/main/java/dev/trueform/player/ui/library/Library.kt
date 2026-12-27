@@ -49,7 +49,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -315,13 +317,22 @@ fun TrackRow(t: Track, current: Boolean, ui: PlayerUi, showNumber: Boolean = fal
     )
 }
 
-/**
- * Swipe right: play next (none when [onPlayNext] is null, as in the folder browser); left: add to queue (04-ui-ux.md).
- * Past a quarter of the width the action is armed: it lights up in the accent and ticks once, and it happens on release.
- */
+/** Swipe right: play next (none when [onPlayNext] is null, as in the folder browser); left: add to queue (04-ui-ux.md). */
 @Composable
 fun SwipeRow(onPlayNext: (() -> Unit)?, onQueue: () -> Unit, content: @Composable () -> Unit) {
     if (!dev.trueform.player.ui.components.LocalSwipeToQueue.current) { content(); return }
+    SwipeRow(onPlayNext?.let { Swipe(TfIcons.PlayNext, "Play next", run = it) }, Swipe(TfIcons.PlaylistAdd, "Add to queue", run = onQueue), Tf.colors.bg, content)
+}
+
+/** What a swipe on a row does; [removes] the row: in the danger colour. */
+class Swipe(val icon: ImageVector, val text: String, val removes: Boolean = false, val run: () -> Unit)
+
+/**
+ * A row with an action behind it on either side. Past a quarter of the width the action is armed: it lights up and ticks
+ * once, and it happens on release. [over]: the colour the row lies on.
+ */
+@Composable
+fun SwipeRow(right: Swipe?, left: Swipe?, over: Color, content: @Composable () -> Unit) {
     val c = Tf.colors
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
@@ -333,28 +344,28 @@ fun SwipeRow(onPlayNext: (() -> Unit)?, onQueue: () -> Unit, content: @Composabl
         if (armed && hapticsOn) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
     }
     Box(Modifier.fillMaxWidth().onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }) {
-        if (offset.value != 0f) {
-            val next = offset.value > 0
-            val fg = if (armed) c.accent else c.textSecondary
-            Row(Modifier.matchParentSize().background(if (armed) c.accentDim else c.surface2).padding(horizontal = 20.dp),
+        (if (offset.value > 0f) right else if (offset.value < 0f) left else null)?.let { a ->
+            val fg = if (a.removes) (if (armed) c.bg else c.danger) else if (armed) c.accent else c.textSecondary
+            val bg = if (!armed) c.surface2 else if (a.removes) c.danger else c.accentDim
+            Row(Modifier.matchParentSize().background(bg).padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (next) Arrangement.Start else Arrangement.End) {
-                Icon(if (next) TfIcons.PlayNext else TfIcons.PlaylistAdd, null, tint = fg)
+                horizontalArrangement = if (a === right) Arrangement.Start else Arrangement.End) {
+                Icon(a.icon, null, tint = fg)
                 Spacer(Modifier.size(8.dp))
-                T(if (next) "Play next" else "Add to queue", Tf.type.label, fg)
+                T(a.text, Tf.type.label, fg)
             }
         }
         // the row's own background only while it is moved off its place (it covers the action beneath); at rest it
         // would paint a second full-width layer under every row of the list
-        Box(Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }.then(if (offset.value != 0f) Modifier.background(c.bg) else Modifier)
+        Box(Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }.then(if (offset.value != 0f) Modifier.background(over) else Modifier)
             .draggable(rememberDraggableState { d ->
-                val right = if (onPlayNext != null) widthPx * 0.5f else 0f
-                scope.launch { offset.snapTo((offset.value + d).coerceIn(-widthPx * 0.5f, right)) }
+                val far = widthPx * 0.5f
+                scope.launch { offset.snapTo((offset.value + d).coerceIn(if (left != null) -far else 0f, if (right != null) far else 0f)) }
             },
                 Orientation.Horizontal,
                 onDragStopped = {
                     val v = offset.value
-                    if (abs(v) > widthPx * 0.25f) { if (v > 0) onPlayNext?.invoke() else onQueue() }   // the snackbar says it
+                    if (abs(v) > widthPx * 0.25f) (if (v > 0) right else left)?.run?.invoke()   // the snackbar says it
                     offset.animateTo(0f, tween(180))
                 })) { content() }
     }
