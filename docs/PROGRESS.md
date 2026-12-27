@@ -1022,3 +1022,69 @@ my TV."
   remote, the slider, a held key; and Media3's way, which has to turn the simulated TV up). 81 tests passed.
 - Not checked: a real Chromecast or TV. The slider in Google's own cast dialog (the cast button while connected) is
   Google's code and unchanged.
+
+## Follow-up — review with Opus 5.6 (2026-12-26 and 27)
+
+The owner asked for improvements (optimization, bugs, UI/UX), an adversarial audit of them, and a release. Everything named
+"reproduced" was seen on build 69's code first, on an emulator (a temporary AVD like `Trueform_API35`, port 5650).
+
+**The one that mattered most: settings that did nothing.** In build 69 as published (seen in pictures, on the emulator) a tap on a
+switch stored the value and the switch stayed where it was, a second tap stored the same value again; "Theme: Light" was stored
+and the app stayed dark until the next start. Two causes:
+- Every build: a row of the settings page has the same parameters before and after a change, so Compose skipped it. Rows read
+  their value as state now.
+- The released app only: the app followed its preferences through a listener, which SharedPreferences hold weakly; the field that
+  kept it alive is only written, and R8 removes such fields, so the first memory collection took it away. Every write tells the app
+  itself now (`Settings.edit`); `SettingsTest` uses preferences that never call a listener and fails with the old code.
+
+It was found when the new sorting did not react in the staging build. **For later: a change is checked in the staging build too, and
+by what the screen shows, not only by what is stored.**
+
+Crashes and data, reproduced:
+- A file that switches between stereo and mono closed the app (SIGSEGV in the resampler), one that switches its sample rate went on
+  at the wrong speed. The resampler is drained and set up anew at a change. `DecoderCorpusTest.formatChangesMidFile`, three new files.
+- An answer that is not Cloudform's at the PC's address (a hotspot's sign-in page) closed the app at every start with sync on.
+- A subfolder that could not be listed for a moment lost its songs, and with them waveforms and dates ("3 removed", then "3 new").
+- Songs of a playlist whose files were missing were dropped from it for good by "Remove from this playlist".
+- A folder renamed while its songs were queued: "Can't play" for every other song, and a stop after three. The queue follows the
+  library now, also for edited tags, deleted songs and covers replaced by sync, without a gap in the song playing.
+- "Delete from phone and PC" for more than 200 files (the PC refuses them in one request): 200 at a time, each settled on its own.
+
+Playback and equalizer, reproduced:
+- A broken file held playback up for 3.8 s, now 0.28 s; skipping onto one while paused no longer starts the music. "Repeat one"
+  counted one play however often the song played. "Previous restarts the track" off was ignored by the notification and headsets.
+- "Remember EQ per output" began only when the full player was first opened. The last move of a slider could be lost (read, now a
+  test). An update that can't be installed says why; it closed the app.
+- "Open with TrueForm" from Android's Files app ("TrueForm can't open that file"), and attachments that are no file here.
+
+UI (04-ui-ux.md has the details): the player on its side shows all its controls (Queue, EQ, Lyrics, Timer and More were missing); a
+seek while paused shows at once; the queue shows every title and the whole time left (songs past the 33rd showed "…"); "Playing
+from", the artist and the album are links; Songs and Albums can be sorted; a button goes to the song playing; playlists can be put
+in order; an album by several artists says "Various artists"; Undo in the equalizer; output profiles can be deleted; exports go
+where one chooses; a way on after "Don't allow"; "All files access" starts a scan when it is turned on; the app comes back where it
+was after Android ended it in the background; text at 200 % on the player and its sheets.
+
+Measured (the PC was busy with other sessions, so old and new were run in turn):
+- A scan of 5,146 unchanged files: app CPU 1,993 ms before, 1,561 and 1,613 ms now; its second phase 55–174 ms before, 1–7 ms now,
+  as folders, playlists and lists are touched only when something changed.
+- The paused player open, 10 s: 140 main-thread wake-ups and 75 ms of CPU before, 30 and 15 ms now.
+- Thirty skips through songs without a stored waveform: 19 analysed within a minute and going on before, 4 now.
+- 20,000 songs: by artist or album 0.25–0.27 s (by title 0.72 s), every title for the queue about 0.1 s; off the main thread. A
+  queue of 20,000 different songs opens within about a second on the emulator, with all titles.
+- Releases: unit tests 45–80 s and the APK 158–273 s in two Gradle runs, one after another. Now one run in which they overlap; what
+  that brings on GitHub is written below once the first release has run. `scripts\test.ps1`: 12.5 to 8.3 s with nothing to do, 17.9
+  to 14.1 s with every test run again. The tests themselves are the same, 81 before and 111 now, and take 4 s.
+
+Checked:
+- 111 unit tests and 24 device tests (`DecoderCorpusTest`, `ScannerWalkTest`, `OpenedFileDeviceTest`, `LibraryTreeTest`, the DSP and
+  resampler tests), all passed; the release workflow's command line whole on the PC (version code from `TF_BUILD_NUMBER`, read
+  anew when it changes).
+- The reproductions above again in the staging build. An update from build 69's code: the same songs, dates, plays, playlists and
+  waveforms, no file read again.
+- The screens in the dark and the light theme, at 200 % text, on its side at 411, 360 and 327 dp of height; the process ended in the
+  background with a folder, an album, the Songs tab and the player open, and with a folder gone by then.
+- Android 11 (a temporary AVD): the first run with two refusals and the way over the settings, playback, the queue, the player on its
+  side, the return after the process ended.
+
+Not checked: a phone (the owner wants emulators for now), so no frame times; a Chromecast; a real PC for sync (a stand-in server
+answered; `scripts\sync-emulator.sh` would have cleared the emulator's music); TalkBack by ear; Bluetooth and a car.
