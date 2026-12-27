@@ -45,11 +45,11 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      # "yes" answers a licence, if one is asked for: a run of its own for the licences took 7 s
       - name: Android SDK packages (the NDK, CMake, platform 37.2)
         run: |
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$sdkmanager" --licenses > /dev/null || true
-          "$sdkmanager" --install "ndk;$TF_NDK" "cmake;$TF_CMAKE" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;$TF_NDK" "cmake;$TF_CMAKE" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null < <(yes 2> /dev/null)
 
       - name: Restore FFmpeg
         id: ffmpeg
@@ -62,17 +62,18 @@ jobs:
         if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: NDK="$ANDROID_HOME/ndk/$TF_NDK" TF_FFMPEG_WORK="$RUNNER_TEMP/ffmpeg-work" bash scripts/build-ffmpeg.sh
 
-      - name: Unit tests (AGP 9 creates unit-test tasks for the debug build type only)
-        run: bash ./gradlew --no-daemon --console=plain :app:testDebugUnitTest
-
-      - name: Build the release APK
+      # One Gradle run for both: it starts and configures once, and with the configuration cache tasks that don't need each
+      # other run side by side (the tests while R8 and lint work). A test that fails fails the run: nothing is published.
+      # The cache itself is not kept: the build number and the commit are read anew in every run.
+      # 5 GB for Gradle, as more runs at once (gradle.properties has 3 for a PC; the runner has 16).
+      - name: Unit tests (AGP 9 has them for the debug build type only) and the release APK
         env:
           TF_KEYSTORE_BASE64: ${{ secrets.TF_KEYSTORE_BASE64 }}
           TF_KEYSTORE_PASSWORD: ${{ secrets.TF_KEYSTORE_PASSWORD }}
           TF_KEY_ALIAS: ${{ secrets.TF_KEY_ALIAS }}
           TF_KEY_PASSWORD: ${{ secrets.TF_KEY_PASSWORD }}
         run: |
-          trap 'rm -f "$RUNNER_TEMP/release.keystore"' EXIT
+          trap 'rm -rf "$RUNNER_TEMP/release.keystore" .gradle/configuration-cache' EXIT
           if [ -n "$TF_KEYSTORE_BASE64" ]; then
             printf '%s' "$TF_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
             export TF_KEYSTORE="$RUNNER_TEMP/release.keystore"
@@ -84,7 +85,9 @@ jobs:
           unset TF_KEYSTORE_BASE64
           export TF_BUILD_NUMBER=$(git rev-list --count HEAD)
           export TF_COMMIT=$(git rev-parse --short=7 HEAD)
-          bash ./gradlew --no-daemon --console=plain :app:assembleRelease
+          bash ./gradlew --no-daemon --console=plain --configuration-cache --configuration-cache-problems=warn \
+            "-Dorg.gradle.jvmargs=-Xmx5g -XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8" \
+            :app:testDebugUnitTest :app:assembleRelease
 
       - name: Package (the APK, its SHA-256, the symbols, the mapping) and write the notes
         id: pkg

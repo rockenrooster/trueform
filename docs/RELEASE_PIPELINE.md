@@ -9,10 +9,12 @@ skipped) and when started by hand (`gh workflow run release.yml -R rockenrooster
 1. installs the NDK (28.2.13676358), CMake 3.22.1 and platform 37.2;
 2. restores FFmpeg from the Actions cache, or builds it with `scripts/build-ffmpeg.sh` (the cache key is the NDK
    version and the script's hash, so changing the script rebuilds FFmpeg);
-3. runs the JVM unit tests;
-4. builds the release APK (R8, shrunk resources) signed with the key in the repository's secrets, with
-   `TF_BUILD_NUMBER` = the commit count and `TF_COMMIT` = the short hash;
-5. publishes a GitHub release:
+3. in one Gradle run, runs the JVM unit tests and builds the release APK (R8, shrunk resources) signed with the key in
+   the repository's secrets, with `TF_BUILD_NUMBER` = the commit count and `TF_COMMIT` = the short hash. With the
+   configuration cache the two overlap (R8 and lint take most of the time); a failing test fails the run, and nothing
+   is published. The configuration cache is made anew in every run and removed at its end, as it holds what the signing
+   needs;
+4. publishes a GitHub release:
    - tag `build-<N>` (`N` = `git rev-list --count HEAD`), title `TrueForm <version> build <N>`, marked latest;
    - `trueform.apk` — so https://github.com/rockenrooster/trueform/releases/latest/download/trueform.apk is always
      the newest build;

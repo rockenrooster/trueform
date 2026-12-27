@@ -4,7 +4,8 @@ param([string]$Device = '', [string]$Filter = '')
 Push-Location $TF_ROOT
 try {
     if (-not $Device) {
-        $args2 = @('--max-workers=4', '--console=plain', ':app:testDebugUnitTest')
+        # with the configuration cache Gradle does not work the build out again each time: 4 to 5 s less a run
+        $args2 = @('--max-workers=4', '--console=plain', '--configuration-cache', ':app:testDebugUnitTest')
         if ($Filter) { $args2 += @('--tests', $Filter) }
         & .\gradlew.bat @args2
         if ($LASTEXITCODE -ne 0) { throw "unit tests failed" }
