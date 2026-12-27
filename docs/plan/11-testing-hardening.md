@@ -69,8 +69,10 @@ owner. Measure before optimising.
 ## 5. Hardening tasks (M11)
 
 1. **Crash capture**: an uncaught-exception handler writes the stack trace and the last `TFSTATE` to
-   `filesDir/last-crash.txt`; the next start offers "TrueForm closed unexpectedly · Share report". No network, no
-   analytics.
+   `filesDir/last-crash.txt`; the next start offers "TrueForm closed unexpectedly · Share report". Native crashes, ANRs
+   and kills leave no such file: Android's own record (`getHistoricalProcessExitReasons`, Android 11 and later) gives
+   the report its section "Why TrueForm last stopped", the last 8, and a native crash or an ANR newer than the last one
+   offered brings the same sheet. No network, no analytics.
 2. **Strict checks in debug**: `StrictMode` (disk and network on the main thread, leaked closables) logging only;
    fix what it reports.
 3. **Lifecycle torture** (our app in front only): rotate, split-screen, font scale change, theme change, process
