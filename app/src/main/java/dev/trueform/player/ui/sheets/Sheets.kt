@@ -220,8 +220,7 @@ private fun TrackActionsSheet(k: SheetKind.TrackActions, actions: UiActions) {
     }
     fun go(d: Dest) { actions.closeSheet(); if (k.fromPlayer) actions.openFromPlayer(d) else actions.open(d) }
     if (t.album.isNotBlank()) ActionRow(TfIcons.Album, "Go to album") { go(Dest.Album(g.library.albumKey(t))) }
-    val artist = t.albumArtist.ifEmpty { t.artist }   // as the Artists tab groups them
-    if (artist.isNotBlank()) ActionRow(TfIcons.Artist, "Go to artist") { go(Dest.Artist(artist)) }
+    if (t.pageArtist.isNotBlank()) ActionRow(TfIcons.Artist, "Go to artist") { go(Dest.Artist(t.pageArtist)) }
     ActionRow(TfIcons.Folder, "Go to folder") { actions.closeSheet(); actions.goToFolderOf(t) }
     ActionRow(TfIcons.Info, "Track info") { actions.sheet(SheetKind.Info(t)) }
     ActionRow(TfIcons.Delete, "Delete…", Tf.colors.danger) {

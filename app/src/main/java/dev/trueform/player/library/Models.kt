@@ -40,6 +40,8 @@ data class Track(
     val baseName: String get() = fileName.substringBeforeLast('.')
     val displayTitle: String get() = title.ifBlank { baseName }
     val displayArtist: String get() = artist.ifBlank { albumArtist }
+    /** The artist whose page lists it, as the Artists tab groups them. */
+    val pageArtist: String get() = albumArtist.ifEmpty { artist }
     val extension: String get() = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
     val lossless: Boolean get() = bits > 0
     val dir: String get() = File(path).parent ?: ""

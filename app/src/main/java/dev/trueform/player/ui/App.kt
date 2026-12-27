@@ -64,6 +64,7 @@ import androidx.media3.common.util.UnstableApi
 import dev.trueform.player.AppGraph
 import dev.trueform.player.library.SmartList
 import dev.trueform.player.library.Track
+import dev.trueform.player.playback.QueueSource
 import dev.trueform.player.settings.Category
 import dev.trueform.player.settings.Density
 import dev.trueform.player.settings.S
@@ -84,8 +85,10 @@ import dev.trueform.player.ui.theme.LocalHaptics
 import dev.trueform.player.ui.theme.Tf
 import dev.trueform.player.ui.theme.TrueformTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** Navigation destinations (docs/plan/04-ui-ux.md section 3). Each folder level is its own entry. */
@@ -206,6 +209,19 @@ private fun Main(g: AppGraph) {
         nav.push(d)
         if (expand.value > 0.5f) { nav.fromPlayer += d; closePlayer() }
     }
+    /** The page of what is playing: its playlist, album or artist; else, or when that is gone, the song's folder. */
+    fun goToSource(actions: UiActions) = scope.launch {
+        val source = g.queue.state.value.source
+        val page = withContext(Dispatchers.IO) {
+            when (source) {
+                is QueueSource.Playlist -> Dest.Playlist(source.id).takeIf { g.library.playlistName(source.id) != null }
+                is QueueSource.Album -> Dest.Album(source.key).takeIf { g.library.albumTracks(source.key).isNotEmpty() }
+                is QueueSource.Artist -> Dest.Artist(source.name).takeIf { g.library.artistTracks(source.name).isNotEmpty() }
+                else -> null
+            }
+        }
+        if (page != null) pushFromPlayer(page) else ui.track?.let { actions.goToFolderOf(it) }
+    }
     fun back() {
         when {
             sheet != null -> sheet = null
@@ -276,7 +292,8 @@ private fun Main(g: AppGraph) {
             onMore = { ui.track?.let { sheet = SheetKind.TrackActions(it, fromPlayer = true) } },
             onOutput = { sheet = SheetKind.Output },
             onInfo = { ui.track?.let { sheet = SheetKind.Info(it) } },
-            onGoToSource = { ui.track?.let { actions.goToFolderOf(it) } },
+            onGoToSource = { goToSource(actions) },
+            onOpen = { pushFromPlayer(it) },
             castButton = { dev.trueform.player.ui.sheets.CastButton(actions) },
         )
     }

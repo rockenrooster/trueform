@@ -319,6 +319,11 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
 
     fun playlistsFlow(): Flow<List<Playlist>> = watch(Db.Group.PLAYLISTS, Db.Group.TRACKS) { playlists() }
 
+    /** Null when there is no such playlist (any more). */
+    fun playlistName(id: Long): String? = db.query("SELECT name FROM playlists WHERE id = ?", id) { it.getString(0) }.firstOrNull()
+
+    fun playlistNameFlow(id: Long): Flow<String?> = watch(Db.Group.PLAYLISTS) { playlistName(id) }
+
     fun playlistTracks(id: Long): List<Track> {
         val entries = db.query("SELECT track_id, path FROM playlist_entries WHERE playlist_id = ? ORDER BY position", id) {
             (if (it.isNull(0)) null else it.getLong(0)) to it.getString(1)

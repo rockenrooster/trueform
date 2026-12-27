@@ -35,6 +35,8 @@ class PlayerUi(private val g: AppGraph, scope: CoroutineScope) : Player.Listener
     var lyricsOn by mutableStateOf(false)
     private var anchorPos = 0L
     private var anchorAt = 0L
+    /** The position while nothing plays, as state: a seek then (on the bar, from a headset) redraws what shows it. */
+    private var restingPos by mutableLongStateOf(0L)
 
     init {
         p.addListener(this)
@@ -54,7 +56,7 @@ class PlayerUi(private val g: AppGraph, scope: CoroutineScope) : Player.Listener
 
     /** Current position in ms; cheap; read it in the draw phase. */
     fun position(): Long {
-        val pos = if (isPlaying) anchorPos + (SystemClock.elapsedRealtime() - anchorAt) else anchorPos
+        val pos = if (isPlaying) anchorPos + (SystemClock.elapsedRealtime() - anchorAt) else restingPos
         return if (durationMs > 0) pos.coerceIn(0, durationMs) else pos.coerceAtLeast(0)
     }
 
@@ -71,9 +73,10 @@ class PlayerUi(private val g: AppGraph, scope: CoroutineScope) : Player.Listener
         reanchor()
     }
 
-    private fun reanchor() {
-        anchorPos = p.currentPosition
+    private fun reanchor(ms: Long = p.currentPosition) {
+        anchorPos = ms
         anchorAt = SystemClock.elapsedRealtime()
+        if (!isPlaying) restingPos = ms   // while it plays nothing is written: the screens redraw at their own pace
     }
 
     fun playPause() {
@@ -120,7 +123,6 @@ class PlayerUi(private val g: AppGraph, scope: CoroutineScope) : Player.Listener
 
     fun seek(ms: Long) {
         p.seekTo(ms)
-        anchorPos = ms
-        anchorAt = SystemClock.elapsedRealtime()
+        reanchor(ms)
     }
 }

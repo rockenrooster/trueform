@@ -363,10 +363,14 @@ fun Tabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
             val on = i == selected
             Box(Modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp)).tfClickable(role = Role.Tab) { onSelect(i) }
                 .semantics { this.selected = on }   // TalkBack says which tab is shown
-                .padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                .padding(horizontal = 10.dp)
+                // drawn, not a box as wide as the tab: in a row that scrolls sideways "as wide as possible" is nothing
+                .drawBehind {
+                    val h = 2.dp.toPx()   // the lower half of a rounded bar, the rest cut off by the tab's edge
+                    if (on) drawRoundRect(c.accent, androidx.compose.ui.geometry.Offset(0f, size.height - h),
+                        androidx.compose.ui.geometry.Size(size.width, 2 * h), androidx.compose.ui.geometry.CornerRadius(h))
+                }, contentAlignment = Alignment.Center) {
                 T(l, Tf.type.label.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), if (on) c.text else c.textSecondary)
-                if (on) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp)
-                    .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp)).background(c.accent))
             }
         }
     }

@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import dev.trueform.player.library.Lyrics
@@ -54,14 +55,17 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -91,9 +95,11 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import androidx.palette.graphics.Palette
 import dev.trueform.player.dsp.EqMode
+import dev.trueform.player.playback.QueueSource
 import dev.trueform.player.playback.Repeat
 import dev.trueform.player.settings.PlayerBackground
 import dev.trueform.player.settings.S
+import dev.trueform.player.ui.Dest
 import dev.trueform.player.ui.components.ArtImage
 import dev.trueform.player.ui.components.ArtKey
 import dev.trueform.player.ui.components.IconBtn
@@ -332,6 +338,7 @@ fun NowPlaying(
     onOutput: () -> Unit,
     onInfo: () -> Unit,
     onGoToSource: () -> Unit,
+    onOpen: (Dest) -> Unit,
     castButton: @Composable () -> Unit,
 ) {
     val g = LocalGraph.current
@@ -436,9 +443,10 @@ fun NowPlaying(
                     if (l != null) LyricsPanel(l, ui, accent, Modifier.fillMaxSize()) else pager(Modifier.fillMaxSize())
                 }
             }
-            val controls: @Composable ColumnScope.() -> Unit = {
+            // [side]: on a phone on its side, tighter, for about two thirds of the height; [pills] go first where even that is too tall
+            val controls: @Composable ColumnScope.(side: Boolean, pills: Boolean) -> Unit = { side, pills ->
                 // title: moves with the artwork, a third as far, fading as it goes; the thumbs up beside it stays
-                Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(top = if (side) 0.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     AnimatedContent(t, Modifier.weight(1f), contentKey = { it?.id }, label = "title", transitionSpec = {
                         if (targetState != null && targetState?.id == swipe.landed) fadeIn(tween(160)) togetherWith fadeOut(snap())
                         else slideTransition(dir, 0.35f)
@@ -448,49 +456,51 @@ fun NowPlaying(
                             alpha = swipe.fade(track?.id)
                         }) {
                             T(track?.displayTitle ?: "Nothing playing", Tf.type.display)
-                            T(listOf(track?.displayArtist, track?.album).filter { !it.isNullOrBlank() }.joinToString(" · "), Tf.type.body, c.textSecondary)
+                            ArtistAndAlbum(track, onOpen)
                         }
                     }
                     if (t != null) ThumbsUp(t.id, accent)
                 }
                 // pills
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (pills) Row(Modifier.fillMaxWidth().padding(top = if (side) 8.dp else 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (t != null) InfoPill(t.formatLabel, onClick = onInfo)
                     output?.let { InfoPill("→ $it", onClick = onOutput) }
                     InfoPill(if (eq.on) "EQ · ${eq.preset ?: if (eq.mode == EqMode.TONE) "Tone" else "Custom"}" else "EQ off", on = eq.on, onClick = onEq)
                     if (limitDb.value < -0.05f) Box(Modifier.size(8.dp).clip(CircleShape).background(c.limit).semantics { contentDescription = "Limiter active" })
                 }
                 // waveform
-                Box(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+                Box(Modifier.fillMaxWidth().padding(top = if (side) 10.dp else 18.dp)) {
                     key(t?.id) {
-                        WaveSeekbar(wave, ui.durationMs, ui::position, ui.isPlaying, ui::seek, height = 80.dp, detail = detail, shape = shape,
+                        WaveSeekbar(wave, ui.durationMs, ui::position, ui.isPlaying, ui::seek, height = if (side) 52.dp else 80.dp, detail = detail, shape = shape,
                             colorMode = colorMode, accent = accent, seekWhileDragging = live, centred = centred)
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = if (side) 4.dp else 6.dp)) {
                     PositionText(ui, Modifier.weight(1f), remaining = false)
                     Box(Modifier.clip(RoundedCornerShape(6.dp)).tfClickable(label = "Remaining or total time") { showRemaining = !showRemaining }) {
                         PositionText(ui, Modifier, remaining = showRemaining, total = !showRemaining)
                     }
                 }
                 // transport
-                Row(Modifier.fillMaxWidth().padding(top = 14.dp).height(72.dp), verticalAlignment = Alignment.CenterVertically,
+                val round = if (side) 56.dp else 72.dp
+                val beside = if (side) 48.dp else 56.dp
+                Row(Modifier.fillMaxWidth().padding(top = if (side) 4.dp else 14.dp).height(round), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     ToggleIcon(if (q.shuffle) TfIcons.Shuffle else TfIcons.Shuffle, "Shuffle", q.shuffle, accent) { g.queue.setShuffle(!q.shuffle) }
-                    IconBtn(TfIcons.Prev, "Previous", size = 56.dp, iconSize = 30.dp) { ui.previous() }
-                    Box(Modifier.size(72.dp).shadow(14.dp, CircleShape, spotColor = accent).clip(CircleShape).background(accent)
+                    IconBtn(TfIcons.Prev, "Previous", size = beside, iconSize = 30.dp) { ui.previous() }
+                    Box(Modifier.size(round).shadow(14.dp, CircleShape, spotColor = accent).clip(CircleShape).background(accent)
                         .tfClickable(scale = true, haptic = true, label = if (ui.playWhenReady) "Pause" else "Play") { ui.playPause() },
                         contentAlignment = Alignment.Center) {
-                        Icon(if (ui.playWhenReady) TfIcons.Pause else TfIcons.Play, null, Modifier.size(34.dp), tint = onColor(accent))
+                        Icon(if (ui.playWhenReady) TfIcons.Pause else TfIcons.Play, null, Modifier.size(if (side) 28.dp else 34.dp), tint = onColor(accent))
                     }
-                    IconBtn(TfIcons.Next, "Next", size = 56.dp, iconSize = 30.dp) { ui.next() }
+                    IconBtn(TfIcons.Next, "Next", size = beside, iconSize = 30.dp) { ui.next() }
                     ToggleIcon(if (q.repeat == Repeat.ONE) TfIcons.RepeatOne else TfIcons.Repeat,
                         when (q.repeat) { Repeat.OFF -> "Repeat off"; Repeat.ALL -> "Repeat all"; Repeat.ONE -> "Repeat one" },
                         q.repeat != Repeat.OFF, accent) { g.queue.cycleRepeat() }
                 }
                 Spacer(Modifier.weight(0.3f))
                 // actions
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
+                Row(Modifier.fillMaxWidth().padding(bottom = if (side) 0.dp else 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
                     val item = Modifier.weight(1f, fill = false)   // 76 dp each where five fit, narrower where not
                     ActionItem(TfIcons.Eq, if (eq.on) (eq.preset ?: "EQ") else "EQ", eq.on, accent, item, onClick = onEq)
                     ActionItem(TfIcons.Lyrics, "Lyrics", ui.lyricsOn && lyrics != null, accent, item, enabled = lyrics != null,
@@ -505,10 +515,16 @@ fun NowPlaying(
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 if (maxWidth > maxHeight * 1.2f && maxHeight < 520.dp) {
                     // a phone on its side: artwork on the left, everything else on the right
-                    Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp),
+                    val height = maxHeight - 12.dp
+                    // the lines of text (title, artist, times, action names) grow with the system's text size, the rest is 165 dp
+                    val pills = with(density) { height >= 165.dp + 36.dp + 28.sp.toDp() + 20.sp.toDp() + 16.sp.toDp() * 2 }
+                    Row(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
                         artwork(Modifier.fillMaxHeight().aspectRatio(1f))
-                        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) { controls() }
+                        // very large text on a low screen: they scroll; where they fit, a drag here closes the player as elsewhere
+                        // (a dp less than the height: rounded up, it left a pixel to scroll)
+                        val scroll = rememberScrollState()
+                        Column(Modifier.weight(1f).verticalScroll(scroll, enabled = scroll.maxValue > 0).heightIn(min = height - 1.dp)) { controls(true, pills) }
                     }
                 } else {
                     // as wide as the column allows, but never taller than what the controls (about 420 dp) leave
@@ -519,10 +535,40 @@ fun NowPlaying(
                         Spacer(Modifier.weight(0.4f))
                         artwork(Modifier.size(side))
                         Spacer(Modifier.weight(0.3f))
-                        controls()
+                        controls(false, true)
                     }
                 }
             }
+        }
+    }
+}
+
+/** "Artist · Album" under the title: a tap on either opens its page. Where they don't both fit, the longer gives way first. */
+@Composable
+private fun ArtistAndAlbum(track: Track?, onOpen: (Dest) -> Unit) {
+    val g = LocalGraph.current
+    val c = Tf.colors
+    @Composable
+    fun Part(text: String, label: String, onClick: () -> Unit) =
+        T(text, Tf.type.body, c.textSecondary, Modifier.clip(RoundedCornerShape(4.dp)).tfClickable(label = label, onClick = onClick))
+    val artist = track?.displayArtist.orEmpty()
+    val album = track?.album.orEmpty()
+    Layout({
+        if (track != null && artist.isNotBlank()) Part(artist, "Go to artist") { onOpen(Dest.Artist(track.pageArtist)) }
+        if (artist.isBlank() == album.isBlank()) T(if (artist.isBlank()) "" else " · ", Tf.type.body, c.textSecondary, Modifier.clearAndSetSemantics {})
+        if (track != null && album.isNotBlank()) Part(album, "Go to album") { onOpen(Dest.Album(g.library.albumKey(track))) }
+    }) { parts, constraints ->
+        val free = constraints.copy(minWidth = 0, minHeight = 0)
+        val placed = if (parts.size < 3) parts.map { it.measure(free) } else {
+            val dot = parts[1].measure(free)
+            val room = (constraints.maxWidth - dot.width).coerceAtLeast(0)
+            val whole = parts[0].maxIntrinsicWidth(constraints.maxHeight)
+            val first = minOf(whole, maxOf(room / 2, room - parts[2].maxIntrinsicWidth(constraints.maxHeight)))
+            listOf(parts[0].measure(free.copy(maxWidth = first)), dot, parts[2].measure(free.copy(maxWidth = room - first)))
+        }
+        layout(placed.sumOf { it.width }, placed.maxOf { it.height }) {
+            var x = 0
+            for (p in placed) { p.placeRelative(x, 0); x += p.width }
         }
     }
 }
@@ -583,11 +629,17 @@ private fun ActionItem(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     }
 }
 
-fun sourceLabel(source: dev.trueform.player.playback.QueueSource?, t: dev.trueform.player.library.Track?): String = when (source) {
-    is dev.trueform.player.playback.QueueSource.Folder -> t?.dir?.substringAfterLast('/') ?: "Folder"
-    is dev.trueform.player.playback.QueueSource.Album -> t?.album ?: "Album"
-    is dev.trueform.player.playback.QueueSource.Artist -> source.name
-    is dev.trueform.player.playback.QueueSource.Playlist -> "Playlist"
-    dev.trueform.player.playback.QueueSource.Songs -> "Songs"
+/** What the queue is playing from, in words; a playlist's name is read, and follows a rename. */
+@Composable
+fun sourceLabel(source: QueueSource?, t: Track?): String = when (source) {
+    is QueueSource.Folder -> t?.dir?.substringAfterLast('/') ?: "Folder"
+    is QueueSource.Album -> t?.album ?: "Album"
+    is QueueSource.Artist -> source.name
+    is QueueSource.Playlist -> {
+        val g = LocalGraph.current
+        val name by remember(source.id) { g.library.playlistNameFlow(source.id) }.collectAsState("")
+        name ?: "Playlist"
+    }
+    QueueSource.Songs -> "Songs"
     else -> "Queue"
 }

@@ -113,7 +113,8 @@ end of a scrub, and reorder pick-up/drop.
 **Wide screens (≥ 840 dp, the Galaxy Tab):** navigation rail (the five library sections, search, settings), the
 list in the middle, and a persistent player panel 400 dp wide on the right (artwork, seekbar, transport, queue
 below). Medium widths (600–839 dp) use the phone layout with wider margins and two-column grids. Phone landscape:
-the player splits into artwork left, controls right. Build the phone layout in M4; the wide layout is M9.
+the player splits into artwork left, controls right: all of them, set tighter (waveform 52 dp, play button 56 dp); on a
+lower screen the pills go first, and with very large text the controls scroll. Build the phone layout in M4; the wide layout is M9.
 
 ## 4. Screens
 
@@ -171,7 +172,7 @@ is its own progress bar. Tap or swipe up: expand. Swipe sideways: next or previo
 
 ```
 ┌──────────────────────────────────────────┐
-│ ⌄    PLAYING FROM · Back in Black     ⧉ │  tap the middle: go to that folder
+│ ⌄    PLAYING FROM · Back in Black     ⧉ │  tap the middle: go to that playlist, album, artist or folder
 │                                          │
 │       ┌──────────────────────────┐       │
 │       │                          │       │
@@ -196,6 +197,10 @@ is its own progress bar. Tap or swipe up: expand. Swipe sideways: next or previo
   Plain.
 - Artwork: width minus 48 dp, square, radius 22, a soft glow of the accent colour (24% alpha, 32 dp blur) beneath.
   A pager so neighbours slide in under the finger.
+- "Artist · Album" are two links to their pages (as "Go to artist" and "Go to album" in More), each with its own pressed
+  state. Where both don't fit, the longer gives way first.
+- A position change while paused (from the bar, the notification, a headset) redraws the waveform, the times and the mini
+  player at once.
 - Pills are informative buttons: format → track info sheet; output → output and cast chooser; EQ → equaliser. The
   dot after them glows `limit` while the limiter is reducing gain.
 - Thumbs up (the owner asked for it on 2026-12-15): beside the title, an outline that fills in `accent` once given.
