@@ -127,7 +127,9 @@ class DebugReceiver : BroadcastReceiver() {
                 }
                 val q = i.getStringExtra("q") ?: "love"
                 Log.i(TAG, "bench: " + listOf(
-                    time("songs") { g.library.allTracks().size }, time("albums") { g.library.albums().size },
+                    time("songs") { g.library.allTracks().size }, time("by artist") { g.library.allTracks(dev.trueform.player.settings.SongSort.ARTIST).size },
+                    time("by album") { g.library.allTracks(dev.trueform.player.settings.SongSort.ALBUM).size }, time("albums") { g.library.albums().size },
+                    time("queue lines") { g.library.lines(g.library.libraryOrder().toSet()).size },
                     time("artists") { g.library.artists().size }, time("order") { g.library.libraryOrder().size },
                     time("search '$q'") { g.library.search(q).let { it.tracks.size + it.albums.size + it.artists.size + it.folders.size } },
                 ).joinToString(", "))

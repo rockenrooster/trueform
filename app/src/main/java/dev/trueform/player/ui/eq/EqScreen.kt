@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import dev.trueform.player.ui.components.TfSlider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,7 +75,7 @@ import dev.trueform.player.ui.UiActions
 import dev.trueform.player.ui.components.Chip
 import dev.trueform.player.ui.components.IconBtn
 import dev.trueform.player.ui.components.LocalGraph
-import dev.trueform.player.ui.components.PillButton
+import dev.trueform.player.ui.components.NameField
 import dev.trueform.player.ui.components.Segmented
 import dev.trueform.player.ui.components.T
 import dev.trueform.player.ui.components.TextBtn
@@ -143,7 +144,13 @@ fun EqScreen(actions: UiActions) {
                 T((eq.preset ?: "Custom") + if (eq.presetModified) " •" else "", Tf.type.label.copy(fontWeight = FontWeight.SemiBold))
                 Icon(TfIcons.ExpandMore, null, Modifier.size(18.dp), tint = c.textSecondary)
             }
-            IconBtn(TfIcons.Reset, "Reset the curve", size = 40.dp, iconSize = 20.dp, tint = c.textSecondary) { g.dsp.reset() }
+            IconBtn(TfIcons.Reset, "Reset the curve", size = 40.dp, iconSize = 20.dp, tint = c.textSecondary) {
+                val before = g.dsp.state.value
+                val output = g.dsp.routeKey
+                g.dsp.reset()
+                // not onto another output's curve, when the headphones were unplugged meanwhile
+                if (g.dsp.state.value != before) actions.undo("The curve is flat again") { if (g.dsp.routeKey == output) g.dsp.putCurve(before) }
+            }
             TextBtn("Save") { saveSheet = true }
         }
         if (route != null) T("Profile: $route", Tf.type.caption, c.textTertiary, Modifier.padding(horizontal = 16.dp))
@@ -218,26 +225,26 @@ fun EqScreen(actions: UiActions) {
         Spacer(Modifier.height(24.dp))
     }
 
-    if (presetSheet) ModalBottomSheet(onDismissRequest = { presetSheet = false }, containerColor = c.surface1, contentColor = c.text) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+    // opened whole and scrolling: one's own presets come last, and were cut off below the screen's edge
+    if (presetSheet) ModalBottomSheet(onDismissRequest = { presetSheet = false }, containerColor = c.surface1, contentColor = c.text,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
             T("Presets", Tf.type.title, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             for (p in EqPreset.BUILT_IN + userPresets) Row(Modifier.fillMaxWidth().height(52.dp).tfClickable { g.dsp.applyPreset(p); presetSheet = false }
                 .padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 T(p.name, Tf.type.rowTitle, if (eq.preset == p.name) c.accent else c.text, Modifier.weight(1f))
-                if (!p.builtIn) IconBtn(TfIcons.Delete, "Delete ${p.name}", tint = c.textSecondary) { g.dsp.deletePreset(p.name) }
+                if (!p.builtIn) IconBtn(TfIcons.Delete, "Delete ${p.name}", tint = c.textSecondary) {
+                    val putBack = g.dsp.deletePreset(p.name)
+                    presetSheet = false   // the sheet lies over the snackbar
+                    actions.undo("Deleted \"${p.name}\"") { putBack() }
+                }
             }
         }
     }
     if (saveSheet) ModalBottomSheet(onDismissRequest = { saveSheet = false }, containerColor = c.surface1, contentColor = c.text) {
-        var name by remember { mutableStateOf(eq.preset?.takeIf { p -> userPresets.any { it.name == p } } ?: "") }
         Column(Modifier.navigationBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             T("Save preset", Tf.type.title)
-            androidx.compose.foundation.text.BasicTextField(name, { name = it }, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                .background(c.surface2).padding(14.dp), textStyle = Tf.type.rowTitle.copy(color = c.text), singleLine = true,
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                PillButton("Save", null, primary = true) { if (name.isNotBlank()) { g.dsp.saveAsPreset(name.trim()); saveSheet = false } }
-            }
+            NameField(eq.preset?.takeIf { p -> userPresets.any { it.name == p } } ?: "", "Save") { g.dsp.saveAsPreset(it); saveSheet = false }
         }
     }
 }

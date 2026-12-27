@@ -84,7 +84,8 @@ Uses:
   the setting on or off applies at once (off: one curve for all, the one in use). On a route change: save the current EQ state under the old key, load the new key's state. A
   route never seen before starts with a copy of the current state. The EQ screen shows "Profile: Bluetooth ·
   WH-1000XM5". The switch goes through `DspController`, so the chain crossfades. Settings → Equalizer lists the
-  profiles (rename, delete).
+  profiles, the one in use marked, each with a delete button (Undo). The one in use: the sound stays, and it is kept again once
+  something about the sound is changed.
 
 JVM tests: priority selection from fake device lists; profile save/load sequence.
 

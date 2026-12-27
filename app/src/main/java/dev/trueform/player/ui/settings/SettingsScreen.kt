@@ -56,6 +56,7 @@ import dev.trueform.player.settings.Setting
 import dev.trueform.player.settings.Text
 import dev.trueform.player.settings.Toggle
 import dev.trueform.player.settings.matches
+import dev.trueform.player.system.Documents
 import dev.trueform.player.ui.Dest
 import dev.trueform.player.ui.UiActions
 import dev.trueform.player.ui.components.ContentPadding
@@ -91,22 +92,18 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
     val version by g.settings.version.collectAsState()
 
     val exportSettings = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)?.use { it.write(SettingsIo.export(g).toByteArray()) } }
+        // not the page's scope: leaving the page cut the file short
+        if (uri != null) g.io.launch { actions.snack(Documents.export(ctx, uri) { SettingsIo.export(g) }) }
     }
     val importSettings = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        scope.launch {
-            val msg = withContext(Dispatchers.IO) {
-                runCatching { SettingsIo.import(g, ctx.contentResolver.openInputStream(uri)!!.bufferedReader().readText()) }
-                    .fold({ it }, { "That file is not a TrueForm export: ${it.message}" })
-            }
-            actions.sheet(SheetKind.Message("Import", msg))
+        if (uri != null) g.io.launch {
+            val msg = runCatching { SettingsIo.import(g, ctx.contentResolver.openInputStream(uri)!!.bufferedReader().readText()) }
+                .fold({ it }, { "That file is not a TrueForm export: ${it.message}" })
+            withContext(Dispatchers.Main) { actions.sheet(SheetKind.Message("Import", msg)) }
         }
     }
     val exportPresets = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)?.use { it.write(g.dsp.exportPresets().toByteArray()) } }
+        if (uri != null) g.io.launch { actions.snack(Documents.export(ctx, uri) { g.dsp.exportPresets() }) }
     }
     val importPresets = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -145,12 +142,11 @@ fun SettingsScreen(category: Category?, actions: UiActions) {
             S.rescan.key -> g.scanner.request(asked = true)
             S.fullRescan.key -> g.scanner.request(full = true, asked = true)
             S.allFilesAccess.key -> dev.trueform.player.ui.onboarding.openAllFilesAccess(ctx)
-            S.outputProfiles.key -> actions.sheet(SheetKind.Message("Output profiles",
-                g.dsp.profiles().joinToString("\n") { it.second.ifBlank { it.first } }.ifEmpty { "No outputs remembered yet." }))
+            S.outputProfiles.key -> actions.sheet(SheetKind.OutputProfiles)
             S.exportPresets.key -> exportPresets.launch("trueform-presets.json")
             S.importPresets.key -> importPresets.launch(arrayOf("application/json", "*/*"))
-            S.clearWaveforms.key -> scope.launch(Dispatchers.IO) { g.waveforms.clear() }
-            S.clearArtwork.key -> scope.launch(Dispatchers.IO) { g.artwork.clear() }
+            S.clearWaveforms.key -> g.io.launch { g.waveforms.clear(); actions.snack("Waveform cache cleared") }
+            S.clearArtwork.key -> g.io.launch { g.artwork.clear(); actions.snack("Artwork cache cleared") }
             S.exportSettings.key -> exportSettings.launch("trueform-backup.json")
             S.importSettings.key -> importSettings.launch(arrayOf("application/json", "*/*"))
             S.resetAll.key -> actions.sheet(SheetKind.Message("Reset all settings",

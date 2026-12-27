@@ -1,6 +1,8 @@
 package dev.trueform.player.ui
 
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -51,6 +53,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,12 +65,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import dev.trueform.player.AppGraph
+import dev.trueform.player.library.Playlist
 import dev.trueform.player.library.SmartList
 import dev.trueform.player.library.Track
 import dev.trueform.player.playback.QueueSource
 import dev.trueform.player.settings.Category
 import dev.trueform.player.settings.Density
 import dev.trueform.player.settings.S
+import dev.trueform.player.system.Documents
 import dev.trueform.player.ui.components.LocalGraph
 import dev.trueform.player.ui.components.LocalRowHeight
 import dev.trueform.player.ui.eq.EqScreen
@@ -251,6 +256,16 @@ private fun Main(g: AppGraph) {
         }
     }
 
+    // A playlist's M3U file, placed on Android's "save as" page. Here, not in the playlist's menu: that is gone by the time the
+    // answer comes. Which playlist it was is kept, as Android may end the app while the page is open.
+    var exporting by rememberSaveable { mutableStateOf(-1L) }
+    val placeM3u = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->   // this type keeps the ".m3u8"
+        val id = exporting
+        if (uri != null) g.io.launch {
+            val said = Documents.export(context, uri) { g.library.m3u(id) }
+            scope.launch { snackbar.showSnackbar(said) }
+        }
+    }
     val actions = remember {
         object : UiActions {
             override fun open(d: Dest) = nav.push(d)
@@ -265,6 +280,10 @@ private fun Main(g: AppGraph) {
                 }
             }
             override fun snack(message: String) { scope.launch { snackbar.showSnackbar(message) } }
+            override fun export(p: Playlist) {
+                exporting = p.id
+                placeM3u.launch(p.name.replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".m3u8")
+            }
             override fun closeSheet() { sheet = null }
             override fun expandPlayer() { openPlayer() }
             override fun collapsePlayer() { closePlayer() }
@@ -397,6 +416,8 @@ interface UiActions {
     fun undo(message: String, run: suspend () -> Unit)
     /** A snackbar saying what was done, when there is nothing to undo. */
     fun snack(message: String)
+    /** Asks where to put the playlist's M3U file, and writes it there. */
+    fun export(p: Playlist)
     fun closeSheet()
     fun expandPlayer()
     fun collapsePlayer()

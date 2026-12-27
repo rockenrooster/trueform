@@ -92,7 +92,7 @@ Milestone = where the setting is implemented. Defaults are the values in force a
 | Gain range | choice: ±6, ±12, ±15 dB | ±12 dB | M6 |
 | Accurate band gains | toggle | on | M6 |
 | Remember EQ per output | toggle | on | M8 |
-| Output profiles | action (list: rename, delete) | | M8 |
+| Output profiles | action (list: delete) | | M8 |
 | Presets: export / import | actions | | M6 |
 
 ### Look and feel

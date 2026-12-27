@@ -90,7 +90,7 @@ fun SearchScreen(ui: PlayerUi, actions: UiActions) {
             if (recent.value.isNotEmpty()) {
                 SectionTitle("RECENT")
                 FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (s in recent.value) Chip(s, false) { text = s }
+                    for (s in recent.value) Chip(s) { text = s }
                 }
             }
             return@Column

@@ -110,6 +110,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -520,8 +521,7 @@ private fun SortBtn(s: Choice<*>, actions: UiActions) {
 
 /** The picked M3U file as a playlist of its name; what came of it, for the snackbar. */
 private fun importPlaylist(g: AppGraph, ctx: android.content.Context, uri: android.net.Uri): String = runCatching {
-    val file = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-        ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Playlist.m3u"
+    val file = dev.trueform.player.system.Documents.name(ctx, uri) ?: "Playlist.m3u"
     if (!file.substringAfterLast('.').lowercase().startsWith("m3u")) return "\"$file\" is not an M3U playlist"
     // "primary:Music/Lists/x.m3u8": the folder its relative paths start from
     val base = runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrDefault("").substringAfter(':').substringBeforeLast('/', "")
@@ -581,27 +581,23 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
     val g = LocalGraph.current
     val c = Tf.colors
     val scope = rememberCoroutineScope()
-    val version by g.db.changes(dev.trueform.player.library.Db.Group.PLAYLISTS).collectAsState()
-    val tracks by produceState<List<Track>?>(null, dest, version) {
-        value = withContext(Dispatchers.IO) {
-            when (dest) {
-                is Dest.Album -> g.library.albumTracks(dest.key)
-                is Dest.Artist -> g.library.artistTracks(dest.name)
-                is Dest.Playlist -> g.library.playlistTracks(dest.id)
-                is Dest.Smart -> g.library.smart(dest.list)
-                else -> emptyList()
-            }
+    val tracks by remember(dest) {
+        when (dest) {
+            is Dest.Album -> g.library.albumTracksFlow(dest.key)
+            is Dest.Artist -> g.library.artistTracksFlow(dest.name)
+            is Dest.Playlist -> g.library.playlistTracksFlow(dest.id)
+            is Dest.Smart -> g.library.smartFlow(dest.list)
+            else -> flowOf(emptyList())
         }
-    }
-    val playlistName by produceState("", dest) {
-        value = if (dest is Dest.Playlist) withContext(Dispatchers.IO) { g.library.playlists().firstOrNull { it.id == dest.id }?.name ?: "Playlist" } else ""
-    }
+    }.collectAsState(null)
+    // null: there is no such playlist any more
+    val playlistName by remember(dest) { if (dest is Dest.Playlist) g.library.playlistNameFlow(dest.id) else flowOf("") }.collectAsState("")
     val q by g.queue.state.collectAsState()
     val list = tracks
     val title = when (dest) {
         is Dest.Album -> list?.firstOrNull()?.album ?: ""
         is Dest.Artist -> dest.name
-        is Dest.Playlist -> playlistName
+        is Dest.Playlist -> playlistName.orEmpty()
         is Dest.Smart -> dest.list.title
         else -> ""
     }
@@ -616,13 +612,13 @@ fun DetailScreen(dest: Dest, ui: PlayerUi, actions: UiActions) {
             IconBtn(TfIcons.Back, "Back") { actions.back() }
             T(title, Tf.type.title, modifier = Modifier.weight(1f).padding(start = 4.dp))
             if (dest is Dest.Playlist) IconBtn(TfIcons.More, "Playlist options") {
-                actions.sheet(SheetKind.PlaylistActions(dev.trueform.player.library.Playlist(dest.id, playlistName, list?.size ?: 0)))
+                actions.sheet(SheetKind.PlaylistActions(dev.trueform.player.library.Playlist(dest.id, playlistName.orEmpty(), list?.size ?: 0)))
             }
         }
-        if (list == null) return@Column
-        // an album or artist whose last song was deleted is gone: back, not an empty page without a title
-        val gone = list.isEmpty() && (dest is Dest.Album || dest is Dest.Artist)
+        // an album or artist whose last song was deleted is gone, and so is a deleted playlist: back, not an empty page
+        val gone = playlistName == null || list?.isEmpty() == true && (dest is Dest.Album || dest is Dest.Artist)
         LaunchedEffect(gone) { if (gone) actions.leave(dest) }
+        if (list == null || gone) return@Column
         if (list.isEmpty()) {
             EmptyState(TfIcons.Note, "Nothing here yet", when {
                 dest is Dest.Playlist -> "Add songs with a long press on any song."

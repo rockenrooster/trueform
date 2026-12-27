@@ -389,7 +389,7 @@ fun NowPlaying(
         }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             // top bar
-            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(TfIcons.ExpandMore, "Collapse the player", onClick = onCollapse)
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).tfClickable(label = "Go to what is playing", onClick = onGoToSource),
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -486,7 +486,7 @@ fun NowPlaying(
                 val beside = if (side) 48.dp else 56.dp
                 Row(Modifier.fillMaxWidth().padding(top = if (side) 4.dp else 14.dp).height(round), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
-                    ToggleIcon(if (q.shuffle) TfIcons.Shuffle else TfIcons.Shuffle, "Shuffle", q.shuffle, accent) { g.queue.setShuffle(!q.shuffle) }
+                    ToggleIcon(TfIcons.Shuffle, if (q.shuffle) "Shuffle, on" else "Shuffle, off", q.shuffle, accent) { g.queue.setShuffle(!q.shuffle) }
                     IconBtn(TfIcons.Prev, "Previous", size = beside, iconSize = 30.dp) { ui.previous() }
                     Box(Modifier.size(round).shadow(14.dp, CircleShape, spotColor = accent).clip(CircleShape).background(accent)
                         .tfClickable(scale = true, haptic = true, label = if (ui.playWhenReady) "Pause" else "Play") { ui.playPause() },
@@ -612,7 +612,7 @@ private fun ThumbsUp(trackId: Long, accent: Color) {
 @Composable
 private fun ToggleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, accent: Color, onClick: () -> Unit) {
     Box(contentAlignment = Alignment.BottomCenter) {
-        IconBtn(icon, "$label, ${if (on) "on" else "off"}", tint = if (on) accent else Tf.colors.text, haptic = true, onClick = onClick)
+        IconBtn(icon, label, tint = if (on) accent else Tf.colors.text, haptic = true, onClick = onClick)
         if (on) Box(Modifier.padding(bottom = 4.dp).size(4.dp).clip(CircleShape).background(accent))
     }
 }
@@ -622,10 +622,15 @@ private fun ActionItem(icon: androidx.compose.ui.graphics.vector.ImageVector, la
                        modifier: Modifier = Modifier, enabled: Boolean = true, action: String = label, onClick: () -> Unit) {
     val c = Tf.colors
     val tint = when { on -> accent; enabled -> c.textSecondary; else -> c.textSecondary.copy(alpha = 0.38f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     Column(modifier.width(76.dp).clip(RoundedCornerShape(12.dp)).tfClickable(enabled = enabled, label = action, onClick = onClick)
         .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Icon(icon, null, Modifier.size(24.dp), tint = tint)
-        T(label, Tf.type.caption.copy(fontSize = 11.sp), tint)
+        // five names in a row: they follow large system text up to 140 %, where "Queue" and "Lyrics" still fit whole
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+            androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.4f))) {
+            T(label, Tf.type.caption.copy(fontSize = 11.sp), tint)
+        }
     }
 }
 

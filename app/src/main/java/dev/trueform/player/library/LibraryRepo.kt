@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import java.io.File
 import java.lang.ref.SoftReference
 import kotlin.math.pow
 
@@ -162,9 +161,11 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
 
     fun albumsFlow(): Flow<List<Album>> = watch(Db.Group.TRACKS, sort = S.albumSort) { albums(settings[S.albumSort]) }
 
-    fun albumTracks(key: String): List<Track> =
-        db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE $albumKeySql = ?", key, map = Db::track)
+    fun albumTracks(key: String): List<Track> =   // the album's name first: it has an index, the key has none
+        db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE album = ? AND $albumKeySql = ?", key.substringBefore('\u001f'), key, map = Db::track)
             .sortedWith(compareBy<Track>({ it.discNo }, { it.trackNo }).thenComparator { a, b -> NaturalOrder.compare(a.fileName, b.fileName) })
+
+    fun albumTracksFlow(key: String): Flow<List<Track>> = watch(Db.Group.TRACKS) { albumTracks(key) }
 
     /** The key of a song's album, as [albumKeySql] makes it. */
     fun albumKey(t: Track): String = t.album + '\u001f' + t.albumArtist.ifEmpty { "f:${t.folderId}" }
@@ -182,6 +183,8 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
             name, map = Db::track)
             .sortedWith(compareBy<Track>({ it.album.lowercase() }, { it.discNo }, { it.trackNo }).thenComparator { a, b -> NaturalOrder.compare(a.fileName, b.fileName) })
 
+    fun artistTracksFlow(name: String): Flow<List<Track>> = watch(Db.Group.TRACKS) { artistTracks(name) }
+
     fun allTracks(sort: SongSort = SongSort.TITLE): List<Track> =
         db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks", map = Db::track).sortedWith(songOrder(sort))
 
@@ -195,6 +198,18 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         SmartList.RECENTLY_ADDED -> db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks ORDER BY date_added DESC, id DESC LIMIT ?", limit, map = Db::track)
         SmartList.MOST_PLAYED -> db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE play_count > 0 ORDER BY play_count DESC, last_played DESC LIMIT ?", limit, map = Db::track)
         SmartList.RECENTLY_PLAYED -> db.query("SELECT ${Db.TRACK_COLUMNS} FROM tracks WHERE last_played > 0 ORDER BY last_played DESC LIMIT ?", limit, map = Db::track)
+    }
+
+    /**
+     * A smart list for its page, following the library. Most played and Recently played keep their order while the page is open
+     * (every song played would move the rows under the finger): their songs are read again, and those gone leave.
+     */
+    fun smartFlow(list: SmartList): Flow<List<Track>> {
+        if (list == SmartList.THUMBS_UP || list == SmartList.RECENTLY_ADDED) return watch(Db.Group.TRACKS) { smart(list) }
+        var shown = emptyList<Long>()
+        return watch(Db.Group.TRACKS) {
+            if (shown.isEmpty()) smart(list).also { s -> shown = s.map { it.id } } else tracks(shown).let { now -> shown.mapNotNull { now[it] } }
+        }
     }
 
     // --- search ----------------------------------------------------------------------------------------------------
@@ -405,6 +420,8 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         return entries.mapNotNull { (tid, path) -> tid?.let { byId[it] } ?: trackByPath(path) }
     }
 
+    fun playlistTracksFlow(id: Long): Flow<List<Track>> = watch(Db.Group.PLAYLISTS, Db.Group.TRACKS) { playlistTracks(id) }
+
     fun createPlaylist(name: String, trackIds: List<Long> = emptyList()): Long {
         val id = db.writableDatabase.insert("playlists", null, Db.values("name" to name, "created_at" to System.currentTimeMillis()))
         if (trackIds.isNotEmpty()) addToPlaylist(id, trackIds)
@@ -479,14 +496,8 @@ class LibraryRepo(val db: Db, private val settings: Settings) {
         return songs.size to found.size - songs.size
     }
 
-    fun exportM3u(id: Long, target: File) {
-        val tracks = playlistTracks(id)
-        target.bufferedWriter(Charsets.UTF_8).use { w ->
-            w.write("#EXTM3U\n")
-            for (t in tracks) {
-                w.write("#EXTINF:${t.durationMs / 1000},${t.displayArtist} - ${t.displayTitle}\n")
-                w.write(t.path + "\n")
-            }
-        }
+    /** The playlist as an M3U8 file's text. */
+    fun m3u(id: Long): String = playlistTracks(id).joinToString("", "#EXTM3U\n") { t ->
+        "#EXTINF:${t.durationMs / 1000},${listOf(t.displayArtist, t.displayTitle).filter { it.isNotBlank() }.joinToString(" - ")}\n${t.path}\n"
     }
 }

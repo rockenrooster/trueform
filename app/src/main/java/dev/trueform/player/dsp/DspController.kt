@@ -180,6 +180,7 @@ class DspController(context: Context, private val settings: Settings, private va
     fun update(change: (EqState) -> EqState) {
         val next = change(_state.value)
         if (next == _state.value) return
+        forgotten = null
         _state.value = next
         publisher.soon()
         saveSoon()
@@ -221,9 +222,22 @@ class DspController(context: Context, private val settings: Settings, private va
         update { it.copy(preset = name, presetModified = false) }
     }
 
-    fun deletePreset(name: String) {
+    /** The curve as it was in [s], everything else as it is (Undo). */
+    fun putCurve(s: EqState) = update {
+        it.copy(mode = s.mode, layout = s.layout, gains = s.gains, tone = s.tone, preset = s.preset, presetModified = s.presetModified)
+    }
+
+    /** Answers what puts it back in its place (Undo). */
+    fun deletePreset(name: String): () -> Unit {
+        val at = _userPresets.value.indexOfFirst { it.name == name }
+        if (at < 0) return {}
+        val preset = _userPresets.value[at]
         _userPresets.value = _userPresets.value.filter { it.name != name }
         savePresets()
+        return {
+            val now = _userPresets.value
+            if (now.none { it.name == name }) { _userPresets.value = now.take(at) + preset + now.drop(at); savePresets() }
+        }
     }
 
     fun renamePreset(old: String, new: String) {
@@ -253,6 +267,7 @@ class DspController(context: Context, private val settings: Settings, private va
         val name = label.takeIf { perOutput }
         if (to == routeKey && _routeLabel.value == name) return
         saveNow()
+        forgotten = null
         routeKey = to
         _routeLabel.value = name
         val stored = if (perOutput) synchronized(profiles) { profiles.optJSONObject(to) } else null
@@ -261,13 +276,28 @@ class DspController(context: Context, private val settings: Settings, private va
         saveNow()
     }
 
-    fun profiles(): List<Pair<String, String>> = synchronized(profiles) {
-        profiles.keys().asSequence().filter { it != "default" }.map { it to (profiles.optJSONObject(it)?.optString("label") ?: it) }.toList()
+    /** What output [key] keeps; [label] is its name. */
+    class Profile(val key: String, val label: String, val eq: EqState)
+
+    fun profiles(): List<Profile> = synchronized(profiles) {
+        profiles.keys().asSequence().filter { it != "default" }.mapNotNull { k ->
+            profiles.optJSONObject(k)?.let { Profile(k, it.optString("label").ifBlank { k }, EqState.fromJson(it)) }
+        }.sortedBy { it.label.lowercase() }.toList()
     }
 
-    fun deleteProfile(key: String) {
-        synchronized(profiles) { profiles.remove(key) }
+    /** The output in use, when its profile was deleted: it is kept again once something about the sound is changed. */
+    private var forgotten: String? = null
+
+    /** Output [key] starts from the last curve used, like a new one. The sound stays as it is. Answers what puts it back (Undo). */
+    fun deleteProfile(key: String): () -> Unit {
+        val profile = synchronized(profiles) { profiles.remove(key) } ?: return {}
+        if (key == routeKey) forgotten = key
         writeProfiles()
+        return {
+            if (forgotten == key) forgotten = null
+            synchronized(profiles) { if (!profiles.has(key)) profiles.put(key, profile) }
+            writeProfiles()
+        }
     }
 
     // --- publishing -----------------------------------------------------------------------------------------------
@@ -309,7 +339,7 @@ class DspController(context: Context, private val settings: Settings, private va
     private fun saveNow() {
         val state = _state.value.toJson().put("label", _routeLabel.value ?: "")
         synchronized(profiles) {
-            profiles.put(routeKey, state)
+            if (routeKey != forgotten) profiles.put(routeKey, state)
             if (routeKey != "default") profiles.put("default", state)   // the last used curve also starts the next unknown output
         }
         writeProfiles()

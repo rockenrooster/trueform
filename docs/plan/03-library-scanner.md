@@ -162,7 +162,8 @@ Natural comparator: digit runs compare as numbers, the rest case-insensitively t
 
 - Create, rename, delete, add tracks, remove, reorder.
 - Entries store the track id **and** the path; after a scan, entries whose id vanished are re-linked by path.
-- Export and import `.m3u` / `.m3u8` (Playlists › Import a playlist: Android's file picker). A song is found by the end
+- Export and import `.m3u` / `.m3u8` (a playlist's menu: Android's "save as" page, as Android/data can't be opened by people;
+  Playlists › Import a playlist: Android's file picker). A song is found by the end
   of its path, so a playlist made on the PC ("D:\Music\Queen\One.flac") works; relative paths start at the playlist's
   folder. UTF-8, or Windows-1252 where it is not.
 - A song is added to a playlist once ("Already in …"); a playlist made from a queue may hold it twice, so its page keys

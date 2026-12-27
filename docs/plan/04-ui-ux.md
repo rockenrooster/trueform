@@ -276,7 +276,8 @@ over the edge (`Reorder`, shared with the playlist page).
   ("Auto −4.5 dB"). `LIMIT` lights and shows the reduction ("−1.3 dB") while the limiter works. Thin L/R peak meters
   sit under the graph.
 - Presets: a dropdown with built-ins and the user's; "Save" stores the current curve under a name; a dot marks a
-  modified preset. With output profiles on (M8) a line under the title says "Profile: Bluetooth · WH-1000XM5".
+  modified preset. With output profiles on (M8) a line under the title says "Profile: Bluetooth · WH-1000XM5". "Reset the
+  curve" and deleting a preset or an output profile offer Undo.
 - Tone mode replaces the sliders with four knobs:
 
 ```
@@ -339,7 +340,8 @@ If the system's animation scale is 0, every animation is instant.
 - The seekbar is a slider for TalkBack (range, current time, adjustable with volume keys or swipes, 5 s steps).
 - Knobs and band sliders are sliders with dB values.
 - Traversal order on the player: collapse, title, artist, seekbar, transport, then the rest.
-- No information by colour alone: active toggles also change icon fill or show a dot.
+- No information by colour alone: active toggles also change icon fill or show a dot. Chips and segmented buttons that are a
+  choice say which is selected; chips that do something are buttons.
 - Works at font scale 200% and display size "largest" on a 360 dp wide screen.
 
 ## 7. Performance rules for the UI code

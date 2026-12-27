@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -47,9 +50,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -59,8 +65,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -123,15 +133,33 @@ fun TextBtn(text: String, color: Color = Tf.colors.accent, modifier: Modifier = 
     }
 }
 
-/** A selectable chip (presets, sort, band counts). */
+/** A chip: a choice, [selected] or not (presets, band counts), or with null something to do ("30 min", "Save"). */
 @Composable
-fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun Chip(text: String, selected: Boolean? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = Tf.colors
+    val on = selected == true
     Box(
-        modifier.height(32.dp).clip(RoundedCornerShape(50)).background(if (selected) c.accentDim else c.surface2)
-            .tfClickable(role = Role.Tab, onClick = onClick).padding(horizontal = 12.dp),
+        modifier.height(32.dp).clip(RoundedCornerShape(50)).background(if (on) c.accentDim else c.surface2)
+            .tfClickable(role = if (selected == null) Role.Button else Role.Tab, onClick = onClick)
+            .then(if (selected != null) Modifier.semantics { this.selected = on } else Modifier)   // TalkBack says which is chosen
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
-    ) { T(text, Tf.type.caption.copy(fontWeight = FontWeight.SemiBold), if (selected) c.accent else c.textSecondary) }
+    ) { T(text, Tf.type.caption.copy(fontWeight = FontWeight.SemiBold), if (on) c.accent else c.textSecondary) }
+}
+
+/** A name to type and its button, which the keyboard's Done presses too. What is there at first is selected: typing replaces it. */
+@Composable
+fun NameField(initial: String, confirm: String, onDone: (String) -> Unit) {
+    val c = Tf.colors
+    var name by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    val focus = remember { FocusRequester() }
+    fun done() { if (name.text.isNotBlank()) onDone(name.text.trim()) }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    BasicTextField(name, { name = it }, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Name" }
+        .clip(RoundedCornerShape(12.dp)).background(c.surface2).padding(14.dp), textStyle = Tf.type.rowTitle.copy(color = c.text),
+        singleLine = true, cursorBrush = SolidColor(c.accent), keyboardActions = KeyboardActions(onDone = { done() }),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { PillButton(confirm, null, primary = true) { done() } }
 }
 
 /** Segmented control (Graphic | Tone, 5 | 10 | 15 | 31). */
@@ -142,7 +170,7 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect:
         for (o in options) {
             val on = o == selected
             Box(Modifier.height(30.dp).clip(RoundedCornerShape(50)).background(if (on) c.accentDim else Color.Transparent)
-                .tfClickable(role = Role.Tab) { onSelect(o) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                .tfClickable(role = Role.Tab) { onSelect(o) }.semantics { this.selected = on }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                 T(label(o), Tf.type.label.copy(fontWeight = FontWeight.SemiBold), if (on) c.accent else c.textSecondary)
             }
         }

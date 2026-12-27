@@ -99,7 +99,7 @@ object S {
     val accurateBands = Toggle("eq_accurate", true, EQUALIZER, "Accurate band gains", "The curve follows the sliders exactly", "eq correction")
     val openEqualizer = Action("open_equalizer", EQUALIZER, "Equalizer", "Bands, tone dials and presets", "bass treble mid sub tone eq curve loudness")
     val eqPerOutput = Toggle("eq_per_output", true, EQUALIZER, "Remember EQ per output", "Speaker, headphones and each Bluetooth device keep their own EQ", "bluetooth headphones profile")
-    val outputProfiles = Action("output_profiles", EQUALIZER, "Output profiles", "Rename or delete saved EQ profiles", "bluetooth eq")
+    val outputProfiles = Action("output_profiles", EQUALIZER, "Output profiles", "See and delete the EQ each output keeps", "bluetooth eq delete")
     val exportPresets = Action("export_presets", EQUALIZER, "Export presets", keywords = "eq backup")
     val importPresets = Action("import_presets", EQUALIZER, "Import presets", keywords = "eq restore")
 

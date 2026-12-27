@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,19 +14,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -36,10 +36,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,6 +56,7 @@ import dev.trueform.player.ui.components.Chip
 import dev.trueform.player.ui.components.DragHandle
 import dev.trueform.player.ui.components.IconBtn
 import dev.trueform.player.ui.components.LocalGraph
+import dev.trueform.player.ui.components.NameField
 import dev.trueform.player.ui.components.PillButton
 import dev.trueform.player.ui.components.SettingRow
 import dev.trueform.player.ui.components.T
@@ -94,6 +91,7 @@ sealed interface SheetKind {
     data object Timer : SheetKind
     data object Output : SheetKind
     data object Update : SheetKind
+    data object OutputProfiles : SheetKind
     /** One setting's options (how a tab is sorted). */
     data class Choose(val setting: Choice<*>) : SheetKind
     /**
@@ -139,6 +137,7 @@ fun SheetHost(kind: SheetKind, ui: PlayerUi, actions: UiActions) {
                 SheetKind.Timer -> TimerSheet(actions)
                 SheetKind.Output -> OutputSheet(actions)
                 SheetKind.Update -> UpdateSheet(actions)
+                SheetKind.OutputProfiles -> OutputProfilesSheet(actions)
                 is SheetKind.Choose -> {
                     T(kind.setting.title, Tf.type.title, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                     dev.trueform.player.ui.settings.ChoiceRows(kind.setting) { actions.closeSheet() }
@@ -262,19 +261,9 @@ private fun FolderActionsSheet(f: Folder, actions: UiActions) {
 @Composable
 private fun PlaylistActionsSheet(p: Playlist, actions: UiActions) {
     val g = LocalGraph.current
-    val scope = rememberCoroutineScope()
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     SheetTitle(p.name, dev.trueform.player.ui.components.plural(p.trackCount, "song"))
     ActionRow(TfIcons.Edit, "Rename") { actions.sheet(SheetKind.Rename(p)) }
-    ActionRow(TfIcons.Share, "Export as M3U") {
-        scope.launch {
-            val f = withContext(Dispatchers.IO) {
-                val dir = java.io.File(ctx.getExternalFilesDir(null), "playlists").apply { mkdirs() }
-                java.io.File(dir, p.name.replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".m3u8").also { g.library.exportM3u(p.id, it) }
-            }
-            actions.sheet(SheetKind.Message("Exported", f.absolutePath))
-        }
-    }
+    ActionRow(TfIcons.Share, "Export as M3U") { actions.closeSheet(); actions.export(p) }
     ActionRow(TfIcons.Delete, "Delete playlist", Tf.colors.danger) {
         g.io.launch {   // not the sheet's scope: it ends with the sheet
             val putBack = g.library.deletePlaylist(p.id)
@@ -308,19 +297,9 @@ private fun AddToPlaylistSheet(ids: List<Long>, actions: UiActions) {
 
 @Composable
 private fun NameSheet(title: String, initial: String, confirm: String, onDone: (String) -> Unit) {
-    val g = LocalGraph.current
-    val c = Tf.colors
-    var text by remember { mutableStateOf(initial) }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         T(title, Tf.type.title)
-        BasicTextField(text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus).clip(RoundedCornerShape(12.dp))
-            .background(c.surface2).padding(14.dp), textStyle = Tf.type.rowTitle.copy(color = c.text), singleLine = true,
-            cursorBrush = SolidColor(c.accent))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            PillButton(confirm, null, primary = true) { if (text.isNotBlank()) onDone(text.trim()) }
-        }
+        NameField(initial, confirm, onDone)
     }
 }
 
@@ -340,13 +319,20 @@ private fun TrackInfoSheet(t: Track) {
         "Channels" to t.channels.toString(), "Bitrate" to if (t.bitrate > 0) "${t.bitrate / 1000} kbps" else "",
         "ReplayGain" to listOfNotNull(t.rgTrackGain?.let { "track %+.2f dB".format(it) }, t.rgAlbumGain?.let { "album %+.2f dB".format(it) }).joinToString(", ").ifEmpty { "none" },
         "Waveform" to if (wave) "analysed" else "not yet", "Exact length" to (t.exactFrames?.let { "$it frames" } ?: "from the file header"),
-        "Played" to "${t.playCount} times", "File" to t.path,
+        "Played" to plural(t.playCount, "time"), "File" to t.path,
     ).filter { it.second.isNotBlank() }
     Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         T("Track info", Tf.type.title, modifier = Modifier.padding(vertical = 8.dp))
-        for ((k, v) in rows) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            T(k, Tf.type.label, c.textSecondary, Modifier.size(width = 110.dp, height = 20.dp))
-            T(v, Tf.type.body, c.text, Modifier.weight(1f), maxLines = 4)
+        // with large text the name stands above its value: beside it neither had room
+        val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+        for ((k, v) in rows) {
+            if (stacked) Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                T(k, Tf.type.label, c.textSecondary)
+                T(v, Tf.type.body, c.text, maxLines = 8)
+            } else Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                T(k, Tf.type.label, c.textSecondary, Modifier.width(110.dp))
+                T(v, Tf.type.body, c.text, Modifier.weight(1f), maxLines = 4)
+            }
         }
     }
 }
@@ -363,13 +349,13 @@ private fun TimerSheet(actions: UiActions) {
         T("Sleep timer", Tf.type.title)
         if (remaining != null) {
             T(if (end) "Stops at the end of this track" else "Stops in $remaining min", Tf.type.body, c.accent)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!end) Chip("+10 min", false) { g.sleepTimer.extend(10) }
-                Chip("Cancel", false) { g.sleepTimer.cancel(); actions.closeSheet() }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!end) Chip("+10 min") { g.sleepTimer.extend(10) }
+                Chip("Cancel") { g.sleepTimer.cancel(); actions.closeSheet() }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (m in listOf(15, 30, 45, 60, 90)) Chip("$m min", false) { g.sleepTimer.start(m); actions.closeSheet() }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (m in listOf(15, 30, 45, 60, 90)) Chip("$m min") { g.sleepTimer.start(m); actions.closeSheet() }
         }
         Chip("End of this track", end) { g.sleepTimer.startEndOfTrack(); actions.closeSheet() }
         var custom by remember { mutableFloatStateOf(20f) }
@@ -393,6 +379,26 @@ private fun OutputSheet(actions: UiActions) {
         SettingRow("This phone", if (casting) "Paused while casting" else label ?: "Phone speaker",
             trailing = { if (!casting) Icon(TfIcons.Check, null, tint = c.accent) })
         CastDevices(actions)
+    }
+}
+
+/** Settings › Output profiles: the EQ each output keeps. */
+@Composable
+private fun OutputProfilesSheet(actions: UiActions) {
+    val g = LocalGraph.current
+    val profiles = remember { g.dsp.profiles() }
+    SheetTitle("Output profiles", if (profiles.isEmpty()) "No outputs remembered yet" else "The equalizer each output keeps")
+    Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+        for (p in profiles) {
+            val sound = if (!p.eq.on) "EQ off" else p.eq.preset ?: if (p.eq.mode == dev.trueform.player.dsp.EqMode.TONE) "Tone" else "Custom"
+            SettingRow(p.label, if (p.key == g.dsp.routeKey) "$sound · in use now" else sound, trailing = {
+                IconBtn(TfIcons.Delete, "Delete ${p.label}", tint = Tf.colors.textSecondary) {
+                    val putBack = g.dsp.deleteProfile(p.key)
+                    actions.closeSheet()   // it lies over the snackbar
+                    actions.undo("Deleted \"${p.label}\"") { putBack() }
+                }
+            })
+        }
     }
 }
 
@@ -440,11 +446,12 @@ private fun QueueSheet(ui: PlayerUi, actions: UiActions) {
                 T("Then: next folder · $nextFolder", Tf.type.caption, c.textTertiary, Modifier.padding(20.dp))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Shuffle", q.shuffle) { g.queue.setShuffle(!q.shuffle) }
             Chip(when (q.repeat) { Repeat.OFF -> "Repeat off"; Repeat.ALL -> "Repeat all"; Repeat.ONE -> "Repeat one" }, q.repeat != Repeat.OFF) { g.queue.cycleRepeat() }
-            Chip("Save", false) { actions.sheet(SheetKind.NewPlaylist(q.entries.map { it.trackId })) }
-            Chip("Clear", false) { g.queue.clear(); actions.closeSheet(); actions.collapsePlayer() }
+            Chip("Save") { actions.sheet(SheetKind.NewPlaylist(q.entries.map { it.trackId })) }
+            Chip("Clear") { g.queue.clear(); actions.closeSheet(); actions.collapsePlayer() }
         }
     }
 }
