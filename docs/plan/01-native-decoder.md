@@ -157,6 +157,11 @@ Read loop: drain `swr_convert(swr, out, room, nullptr, 0)` first; when it return
 drain. Skip packets of other streams. On `AVERROR_INVALIDDATA` from one packet, continue; after 50 consecutive
 errors return the error. Apply the gain to the frames written.
 
+The parts of one file can differ (a recorded stream, files joined end to end): the resampler remembers the rate, sample
+format and channel layout it was set up for, and a frame that differs gets a new one, after what the old one still holds.
+Until 2026-12-26 every frame went to the first one: a mono frame after stereo ones crashed the app (planar audio: no
+second plane to read), and a part with another sample rate played at the wrong speed.
+
 Gapless: leave libavcodec's automatic sample skipping on (do not set `AV_CODEC_FLAG2_SKIP_MANUAL`). The demuxers
 turn LAME/Xing delay and padding, MP4 edit lists and Ogg granule positions into skip instructions, and the decoder
 drops those samples. T6 proves it per format.
@@ -231,6 +236,9 @@ Instrumented tests (`androidTest`, run on a phone, assets copied to the app's ca
 8. **Probe**: tags written by the script (title, artist, album, track `3/12`, ReplayGain) read back; a file with
    invalid UTF-8 in a tag does not crash.
 9. **Hostile input**: a truncated file, a zero-byte file and a text file renamed to `.mp3` return errors, no crash.
+10. **Format changes midway** (`switch_mono.mp3`, `switch_mono.aac`, `switch_rate.mp3`: three parts of a second, joined):
+   decoded straight and after a seek into each part, every part has its frequency on each side at full level, mono the same
+   on both sides.
 
 `scripts/test.ps1 -Device <name>` runs them with `gradlew :app:connectedDebugAndroidTest` on one phone (lock rules
 apply).

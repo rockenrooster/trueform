@@ -50,6 +50,22 @@ for half in a b; do
 done
 rm sweep.wav sweep_a.wav sweep_b.wav
 
+# --- the format changes midway (a recorded stream, files joined end to end) ------------------------------------------
+# A second a part: stereo (1 kHz left / 440 Hz right), mono (1 kHz), stereo; and 1 kHz at 44.1, 48, 44.1 kHz. Not in the
+# manifest, whose files have one format and an exact length.
+raw=(-write_xing 0 -id3v2_version 0)
+stereo="0.5*sin(2*PI*1000*t)|0.5*sin(2*PI*440*t)"; mono="0.5*sin(2*PI*1000*t)"
+src "$stereo:s=44100:d=1" -c:a libmp3lame -b:a 96k "${raw[@]}" part_a.mp3
+src "$mono:s=44100:d=1" -c:a libmp3lame -b:a 64k "${raw[@]}" part_b.mp3
+src "$mono|$mono:s=44100:d=1" -c:a libmp3lame -b:a 96k "${raw[@]}" part_c.mp3
+src "$mono|$mono:s=48000:d=1" -c:a libmp3lame -b:a 96k "${raw[@]}" part_d.mp3
+src "$stereo:s=44100:d=1" -c:a aac -b:a 96k part_a.aac
+src "$mono:s=44100:d=1" -c:a aac -b:a 64k part_b.aac
+cat part_a.mp3 part_b.mp3 part_a.mp3 > switch_mono.mp3
+cat part_a.aac part_b.aac part_a.aac > switch_mono.aac
+cat part_c.mp3 part_d.mp3 part_c.mp3 > switch_rate.mp3
+rm part_?.mp3 part_?.aac
+
 # --- tags ----------------------------------------------------------------------------------------------------------
 ff -i tone.wav -c:a flac -metadata title="Tagged Title" -metadata artist="Tag Artist" -metadata album="Tag Album" \
    -metadata album_artist="Album Artist" -metadata genre="Test" -metadata date="2019-05-01" -metadata track="3/12" \

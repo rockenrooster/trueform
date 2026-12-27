@@ -261,6 +261,78 @@ class DecoderCorpusTest {
         }
     }
 
+    /**
+     * Files whose parts differ (a recorded stream, files joined end to end), a second each: stereo (1 kHz left, 440 Hz
+     * right), mono (1 kHz), stereo; and 1 kHz at 44.1, 48, 44.1 kHz. Every part sounds as in a file of its own.
+     */
+    @Test
+    fun formatChangesMidFile() {
+        val stereo = 1000.0 to 440.0
+        val same = 1000.0 to 1000.0
+        val cases = listOf("switch_mono.mp3" to listOf(stereo, same, stereo), "switch_mono.aac" to listOf(stereo, same, stereo),
+            "switch_rate.mp3" to listOf(same, same, same))
+        val problems = mutableListOf<String>()
+        for ((name, parts) in cases) for (rate in listOf(44100, 48000)) {
+            // a sine of 0.5 as each part has it in a file of its own (LAME encodes at 95 %)
+            val expected = if (name.endsWith(".mp3")) 0.3359 else 0.3507
+            val whole = decode(name, outRate = rate)
+            val frames = whole.size / 2
+            val part = frames / 3   // 1.03 to 1.05 s each, with the encoder's delay and padding
+            if (frames !in (rate * 3.05).toInt()..(rate * 3.2).toInt()) problems += "$name at $rate: $frames frames"
+            fun check(x: FloatArray, at: Int, k: Int, what: String) {
+                val n = rate / 5
+                for ((ch, hz) in listOf(parts[k].first, parts[k].second).withIndex()) {
+                    val y = FloatArray(n) { x[(at + it) * 2 + ch] }
+                    val level = sqrt(y.sumOf { it.toDouble() * it } / n)
+                    val f = frequency(y, rate)
+                    Log.i(TAG, "$what channel $ch: level %.3f, %.1f Hz".format(level, f))
+                    if (abs(level - expected) > 0.003) problems += "$what channel $ch: level $level, not $expected"
+                    if (abs(f - hz) > hz * 0.003) problems += "$what channel $ch: $f Hz, not $hz"
+                }
+                if (name.startsWith("switch_mono") && k == 1 && (0 until n).any { x[(at + it) * 2] != x[(at + it) * 2 + 1] })
+                    problems += "$what: mono differs left and right"
+            }
+            NativeDecoder.open(path(name), outRate = rate).use { d ->
+                for (k in intArrayOf(0, 1, 2, 1, 0)) {   // the straight decode, then a seek into each part, forward and back
+                    val at = part * k + part / 2 - rate / 10
+                    check(whole, at, k, "$name at $rate, part $k")
+                    d.seek(at.toLong())
+                    val got = FloatArray(rate / 5 * 2)
+                    var n = 0
+                    while (n < got.size) {
+                        val f = d.read((got.size - n) / 2)
+                        if (f == 0) break
+                        d.floats.position(0); d.floats.get(got, n, f * 2); n += f * 2
+                    }
+                    if (n < got.size) problems += "$name at $rate: seek into part $k gave ${n / 2} frames"
+                    check(got, 0, k, "$name at $rate, seek into part $k")
+                    // The same place as in the straight decode; resampled, within the sample each change before it rounds up.
+                    // (After a rate change FFmpeg's own times are off by some milliseconds: not checked there.)
+                    if (name.startsWith("switch_mono")) {
+                        val (lag, c) = (-20..20).map { lag ->   // less than half a wave: one answer
+                            var ab = 0.0; var aa = 0.0; var bb = 0.0
+                            for (i in 20 until rate / 5 - 20) {
+                                val a = whole[(at + i) * 2].toDouble(); val b = got[(i + lag) * 2].toDouble()
+                                ab += a * b; aa += a * a; bb += b * b
+                            }
+                            lag to ab / sqrt(aa * bb + 1e-30)
+                        }.maxBy { it.second }
+                        Log.i(TAG, "$name at $rate, seek into part $k: lag $lag, corr $c")
+                        if (abs(lag) > (if (rate == 44100) 0 else k) || c < 0.999) problems += "$name at $rate: seek into part $k is out of place by $lag (corr $c)"
+                    }
+                }
+            }
+        }
+        problems.forEach { Log.i(TAG, "format change problem: $it") }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /** A tone's frequency, from its first to its last rise through zero. */
+    private fun frequency(x: FloatArray, rate: Int): Double {
+        val rises = (1 until x.size).filter { x[it - 1] < 0 && x[it] >= 0 }.map { it - x[it] / (x[it] - x[it - 1]).toDouble() }
+        return if (rises.size < 2) 0.0 else (rises.size - 1) * rate / (rises.last() - rises.first())
+    }
+
     @Test
     fun resamplerStaysInRange() {
         val a = decode("gap_a.flac", outRate = 44100)

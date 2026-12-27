@@ -5,6 +5,10 @@
 #include <cstdint>
 #include <vector>
 
+extern "C" {
+#include <libavutil/channel_layout.h>
+}
+
 struct AVFormatContext;
 struct AVCodecContext;
 struct SwrContext;
@@ -52,9 +56,12 @@ public:
 private:
     Decoder() = default;
     int init(const char* path, int fd, int outRate, int maxRate, int quality, int64_t info[INFO_COUNT]);
-    int initResampler();
+    int setInput(int rate, int format, const AVChannelLayout& layout);
+    int initResampler();              // for the input set last, empty
+    bool fits(const AVFrame* frame) const;
     int decodeMore();                 // fills buf_ with the next converted chunk; 1, 0 at end, < 0 error
     int convert(const AVFrame* frame);
+    int resample(const AVFrame* frame);   // appends to buf_
     int64_t outIndexOf(int64_t pts) const;
 
     AVFormatContext* fmt_ = nullptr;
@@ -65,6 +72,9 @@ private:
     int stream_ = -1;
     int outRate_ = 0;
     int quality_ = 1;
+    int inRate_ = 0, inFormat_ = -1;  // the frames swr_ was set up for
+    AVChannelLayout inLayout_{};
+    bool fed_ = false;                // swr_ has had input since it was set up
     int64_t origin_ = 0;              // the stream's start time: content frame 0
     float gain_ = 1.0f;
     int64_t total_ = 0;               // stated length at outRate_

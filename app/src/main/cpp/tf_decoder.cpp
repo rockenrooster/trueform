@@ -51,6 +51,7 @@ Decoder::~Decoder() {
     av_frame_free(&frame_);
     av_packet_free(&pkt_);
     swr_free(&swr_);
+    av_channel_layout_uninit(&inLayout_);
     avcodec_free_context(&dec_);
     avformat_close_input(&fmt_);
 }
@@ -96,7 +97,7 @@ int Decoder::init(const char* path, int fd, int outRate, int maxRate, int qualit
         preSkip = av_rescale_q(st->codecpar->initial_padding, AVRational{1, dec_->sample_rate}, st->time_base);
     }
     traceLeft_ = 3;
-    if ((r = initResampler()) < 0) return r;
+    if ((r = setInput(src, dec_->sample_fmt, dec_->ch_layout)) < 0) return r;
 
     pkt_ = av_packet_alloc();
     frame_ = av_frame_alloc();
@@ -124,19 +125,22 @@ int Decoder::init(const char* path, int fd, int outRate, int maxRate, int qualit
     return 0;
 }
 
+int Decoder::setInput(int rate, int format, const AVChannelLayout& layout) {
+    inRate_ = rate;
+    inFormat_ = format;
+    av_channel_layout_uninit(&inLayout_);
+    int r = 0;
+    if (layout.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&inLayout_, layout.nb_channels);
+    else r = av_channel_layout_copy(&inLayout_, &layout);
+    return r < 0 ? r : initResampler();
+}
+
 int Decoder::initResampler() {
-    AVChannelLayout in{};
-    if (dec_->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) {
-        av_channel_layout_default(&in, dec_->ch_layout.nb_channels);
-    } else {
-        av_channel_layout_copy(&in, &dec_->ch_layout);
-    }
     AVChannelLayout out = AV_CHANNEL_LAYOUT_STEREO;
     swr_free(&swr_);
-    int r = swr_alloc_set_opts2(&swr_, &out, AV_SAMPLE_FMT_FLT, outRate_, &in, dec_->sample_fmt, dec_->sample_rate,
-                                0, nullptr);
-    int inChannels = in.nb_channels;
-    av_channel_layout_uninit(&in);
+    fed_ = false;
+    int r = swr_alloc_set_opts2(&swr_, &out, AV_SAMPLE_FMT_FLT, outRate_, &inLayout_, static_cast<AVSampleFormat>(inFormat_),
+                                inRate_, 0, nullptr);
     if (r < 0) return r;
     av_opt_set_double(swr_, "rematrix_maxval", 1.0, 0);   // a downmix never exceeds full scale
     if (quality_ >= 2) {
@@ -151,11 +155,25 @@ int Decoder::initResampler() {
         av_opt_set_int(swr_, "filter_type", SWR_FILTER_TYPE_KAISER, 0);
         av_opt_set_double(swr_, "kaiser_beta", 12, 0);
     }
-    if (inChannels == 1) {
+    if (inLayout_.nb_channels == 1) {
         const double mono[2] = {1.0, 1.0};   // mono plays at full level on both sides, not -3 dB
-        if ((r = swr_set_matrix(swr_, mono, 1)) < 0) return r;
+        r = swr_set_matrix(swr_, mono, 1);
     }
-    return swr_init(swr_);
+    if (r >= 0) r = swr_init(swr_);
+    if (r < 0) swr_free(&swr_);   // swr_get_out_samples aborts on one that is not set up
+    return r;
+}
+
+// Whether swr_ was set up for frames like this one. An unspecified channel order counts as the usual one, as in setInput.
+bool Decoder::fits(const AVFrame* frame) const {
+    if (!swr_ || frame->sample_rate != inRate_ || frame->format != inFormat_) return false;
+    AVChannelLayout usual{};
+    const AVChannelLayout* layout = &frame->ch_layout;
+    if (layout->order == AV_CHANNEL_ORDER_UNSPEC) {
+        av_channel_layout_default(&usual, layout->nb_channels);   // allocates nothing
+        layout = &usual;
+    }
+    return av_channel_layout_compare(layout, &inLayout_) == 0;
 }
 
 int64_t Decoder::outIndexOf(int64_t pts) const {
@@ -164,16 +182,31 @@ int64_t Decoder::outIndexOf(int64_t pts) const {
                             static_cast<AVRounding>(AV_ROUND_NEAR_INF | AV_ROUND_PASS_MINMAX));
 }
 
+// A frame (nullptr: the resampler's last few samples) into buf_. The parts of one file can differ: a recorded stream, files
+// joined end to end. A mono frame given to a resampler set up for stereo has no second plane to read (it took the app
+// down), one of another rate would play at the wrong speed: such a frame gets a resampler of its own.
 int Decoder::convert(const AVFrame* frame) {
-    int room = swr_get_out_samples(swr_, frame ? frame->nb_samples : 0);
+    bufPos_ = bufLen_ = 0;
+    int r = 0;
+    if (frame && !fits(frame)) {
+        r = resample(nullptr);   // what the old one still holds comes first
+        if (r >= 0) r = setInput(frame->sample_rate, frame->format, frame->ch_layout);
+    }
+    if (r >= 0) r = resample(frame);
+    return r < 0 ? r : static_cast<int>(bufLen_ / 2);
+}
+
+int Decoder::resample(const AVFrame* frame) {
+    if (!frame && !fed_) return 0;   // nothing in it
+    int samples = frame ? frame->nb_samples : 0;
+    int room = swr_get_out_samples(swr_, samples);
     if (room <= 0) room = 4096;
-    if (buf_.size() < static_cast<size_t>(room) * 2) buf_.resize(static_cast<size_t>(room) * 2);
-    uint8_t* out = reinterpret_cast<uint8_t*>(buf_.data());
-    int n = swr_convert(swr_, &out, room, frame ? const_cast<const uint8_t**>(frame->extended_data) : nullptr,
-                        frame ? frame->nb_samples : 0);
+    if (buf_.size() < bufLen_ + static_cast<size_t>(room) * 2) buf_.resize(bufLen_ + static_cast<size_t>(room) * 2);
+    uint8_t* out = reinterpret_cast<uint8_t*>(buf_.data() + bufLen_);
+    int n = swr_convert(swr_, &out, room, frame ? const_cast<const uint8_t**>(frame->extended_data) : nullptr, samples);
     if (n < 0) return n;
-    bufPos_ = 0;
-    bufLen_ = static_cast<size_t>(n) * 2;
+    if (frame) fed_ = true;
+    bufLen_ += static_cast<size_t>(n) * 2;
     return n;
 }
 
