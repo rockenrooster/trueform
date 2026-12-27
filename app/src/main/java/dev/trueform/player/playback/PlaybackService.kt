@@ -81,16 +81,15 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player ?: return
-        if (!p.playWhenReady || p.mediaItemCount == 0 || g.settings[S.stopOnSwipe]) {
-            p.pause()
-            g.queue.savePosition()
-            stopSelf()
-        }
+        val stop = !p.playWhenReady || p.mediaItemCount == 0 || g.settings[S.stopOnSwipe]
+        if (stop) p.pause()
+        g.queue.saveNow()   // Android may end the process as soon as this returns
+        if (stop) stopSelf()
     }
 
     override fun onDestroy() {
         buttonsJob?.cancel()
-        g.queue.savePosition()
+        g.queue.saveNow()
         session?.release()
         session = null
         Log.i(TAG, "service destroyed")

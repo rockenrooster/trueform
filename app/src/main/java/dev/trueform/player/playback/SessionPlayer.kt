@@ -8,10 +8,12 @@ import java.util.concurrent.CopyOnWriteArraySet
 
 /**
  * The player the media session sees (docs/plan/02-playback-engine.md T5): shuffle and repeat are the logical
- * queue's, so Bluetooth, cars and the notification show and change the real state. While casting, the volume keys and
- * Android's volume slider go through [castVolume]. Everything else forwards.
+ * queue's, so Bluetooth, cars and the notification show and change the real state. "Previous" follows its setting there too
+ * ([restarts]: back to the start of a song past 3 s). While casting, the volume keys and Android's volume slider go through
+ * [castVolume]. Everything else forwards.
  */
-class SessionPlayer(player: Player, private val queue: QueueController, private val castVolume: CastVolume?) : ForwardingPlayer(player) {
+class SessionPlayer(player: Player, private val queue: QueueController, private val castVolume: CastVolume?,
+                    private val restarts: () -> Boolean) : ForwardingPlayer(player) {
     private val listeners = CopyOnWriteArraySet<Player.Listener>()
 
     init {
@@ -37,6 +39,8 @@ class SessionPlayer(player: Player, private val queue: QueueController, private 
         super.removeListener(listener)
         listeners -= listener
     }
+
+    override fun seekToPrevious() = if (restarts()) super.seekToPrevious() else seekToPreviousMediaItem()
 
     override fun getShuffleModeEnabled() = queue.state.value.shuffle
     override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) = queue.setShuffle(shuffleModeEnabled)

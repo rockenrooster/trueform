@@ -224,6 +224,10 @@ player list equal to the desired window.
   Media3 takes in place (`ProgressiveMediaSource.canUpdateMediaItem`): no gap, no jump. Songs gone from the library and
   from the phone leave the queue; the one playing finishes first; a file opened from outside the music folders has no
   row and stays while it exists. While casting nothing goes to the receiver; the queue catches up when it is back.
+- A song that does not play: one that is gone (`FileNotFoundException`) or that FFmpeg finds no audio in
+  (`DecoderException.notAudio`) is not tried again, one that could not be read is (Media3's policy, up to three times). The
+  snackbar says which. The queue goes on with the next song if it was playing, and stops after three in a row.
+- A play counts at half the song or four minutes, once a pass: "repeat one" counts every pass, a reload of the stream does not.
 - Persists through `ResumeStore` (below).
 
 ### `SessionPlayer`
@@ -235,6 +239,7 @@ A `ForwardingPlayer` over the real player (ExoPlayer now, Media3 `CastPlayer` fr
 - It keeps its own set of registered listeners so it can call `onShuffleModeEnabledChanged`,
   `onRepeatModeChanged` and `onEvents` when the logical state changes. (Bluetooth and Android Auto read these.)
 - `getAvailableCommands` adds `COMMAND_SET_SHUFFLE_MODE` and `COMMAND_SET_REPEAT_MODE`.
+- `seekToPrevious` follows the setting "Previous restarts the track after 3 s", as the player's own button does.
 - Everything else forwards. Next and previous work because the window always holds neighbours.
 
 ## T6. `PlaybackService`

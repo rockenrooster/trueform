@@ -18,8 +18,11 @@ import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.wav.WavExtractor
+import dev.trueform.player.audio.DecoderException
 import dev.trueform.player.audio.DecoderSource
 import dev.trueform.player.audio.NativeDecoder
 import dev.trueform.player.audio.PcmEncoding
@@ -30,6 +33,7 @@ import dev.trueform.player.library.TrackPlayInfo
 import dev.trueform.player.settings.S
 import dev.trueform.player.settings.Settings
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 
 /**
@@ -65,6 +69,7 @@ class StreamOpener(private val settings: Settings, private val library: LibraryR
     fun openLocal(uri: Uri): WavStream {
         val named = uri.path ?: throw IOException("no path in $uri")
         val t = uri.fragment?.toLongOrNull()?.let(library::track)?.takeIf { it.path == named || File(it.path).exists() }
+        if (!File(t?.path ?: named).exists()) throw FileNotFoundException(t?.path ?: named)
         return open(t?.path ?: named, PcmEncoding.FLOAT32, settings[S.outputRate].hz, settings[S.maxRate].hz,
             info = library.playInfo(t ?: library.trackByPath(named)), name = named)
     }
@@ -147,8 +152,14 @@ object PlayerFactory {
         val renderers = RenderersFactory { handler, _, audioListener, _, _ ->
             arrayOf(MediaCodecAudioRenderer(context, MediaCodecSelector.DEFAULT, handler, audioListener, sink))
         }
+        // What FFmpeg calls no audio is none a second later: Media3's three more tries were 3 s of silence before the next song.
+        // (A file that is gone it does not try again by itself; one that could not be read it does.)
+        val retries = object : DefaultLoadErrorHandlingPolicy() {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+                if ((loadErrorInfo.exception as? DecoderException)?.notAudio == true) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
+        }
         val sources = ProgressiveMediaSource.Factory(
-            FfmpegWavDataSource.Factory(opener), ExtractorsFactory { arrayOf(WavExtractor()) })
+            FfmpegWavDataSource.Factory(opener), ExtractorsFactory { arrayOf(WavExtractor()) }).setLoadErrorHandlingPolicy(retries)
         val player = ExoPlayer.Builder(context, renderers, sources)
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(10_000, 30_000, 250, 500).build())
             .setAudioAttributes(attributes(), settings[S.respectFocus])

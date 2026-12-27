@@ -6,6 +6,12 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
+/** FFmpeg's answer when a file does not open or decode: an errno (it could not be read), or a code of its own. */
+class DecoderException(message: String, val code: Int) : IOException(message) {
+    /** A code of FFmpeg's own, four letters in one number: it read the file, and there is no audio in it that it can play. */
+    val notAudio: Boolean get() = code < -0xFFFF
+}
+
 /**
  * One open file, decoded to interleaved float32 stereo at [outRate]. Not thread-safe: one user thread.
  * [read] fills [buffer] (and its float view [floats]) from index 0.
@@ -29,13 +35,13 @@ class NativeDecoder private constructor(
     /** Decodes up to [maxFrames] (at most [CHUNK_FRAMES]) frames into [buffer]. Returns frames, 0 at the end. */
     fun read(maxFrames: Int = CHUNK_FRAMES): Int {
         val n = Native.read(live(), buffer, minOf(maxFrames, CHUNK_FRAMES))
-        if (n < 0) throw IOException("decode failed: ${Native.errorString(n)}")
+        if (n < 0) throw DecoderException("decode failed: ${Native.errorString(n)}", n)
         return n
     }
 
     fun seek(frame: Long) {
         val r = Native.seek(live(), frame)
-        if (r < 0) throw IOException("seek failed: ${Native.errorString(r)}")
+        if (r < 0) throw DecoderException("seek failed: ${Native.errorString(r)}", r)
     }
 
     fun setGain(linear: Float) = Native.setGain(live(), linear)
@@ -73,7 +79,7 @@ class NativeDecoder private constructor(
             val info = LongArray(Native.INFO_COUNT)
             val err = IntArray(1)
             val h = Native.open(path.toByteArray(Charsets.UTF_8), fd, outRate, maxRate, quality, info, err)
-            if (h == 0L) throw IOException("cannot open $path: ${Native.errorString(err[0])}")
+            if (h == 0L) throw DecoderException("cannot open $path: ${Native.errorString(err[0])}", err[0])
             return NativeDecoder(
                 h,
                 outRate = info[Native.INFO_OUT_RATE].toInt(),

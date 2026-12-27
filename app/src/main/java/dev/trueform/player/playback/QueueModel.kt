@@ -101,9 +101,17 @@ class QueueModel(private val ids: () -> Long, private val random: Random = Rando
         return s.copy(entries = entries, index = index, natural = s.natural?.minus(entryId))
     }
 
-    /** Every entry of [trackIds] (songs deleted from the phone), each as [remove] does it; unchanged, the same state. */
-    fun removeTracks(s: QueueState, trackIds: Set<Long>): QueueState =
-        s.entries.filter { it.trackId in trackIds }.fold(s) { acc, e -> remove(acc, e.id) }
+    /**
+     * Every entry of [trackIds] (songs deleted from the phone): when the current one goes, the next that stays takes its place, or
+     * the last one. Unchanged, the same state.
+     */
+    fun removeTracks(s: QueueState, trackIds: Set<Long>): QueueState {
+        val gone = s.entries.filter { it.trackId in trackIds }.mapTo(HashSet()) { it.id }
+        if (gone.isEmpty()) return s
+        val entries = s.entries.filter { it.id !in gone }
+        val before = (0 until s.index).count { s.entries[it].id !in gone }
+        return s.copy(entries = entries, index = before.coerceAtMost(entries.size - 1), natural = s.natural?.filter { it !in gone })
+    }
 
     fun move(s: QueueState, from: Int, to: Int): QueueState {
         if (from == to || from !in s.entries.indices || to !in s.entries.indices) return s
@@ -135,11 +143,14 @@ object WindowPlanner {
     }
 
     /** Entry ids of the window and the current entry's position in it. */
-    fun window(s: QueueState, ahead: Int = AHEAD): Pair<List<Long>, Int> {
+    fun window(s: QueueState, ahead: Int = AHEAD): Pair<List<Long>, Int> = entries(s, ahead).let { (e, i) -> e.map { it.id } to i }
+
+    /** [window] with the entries themselves. */
+    fun entries(s: QueueState, ahead: Int = AHEAD): Pair<List<QueueEntry>, Int> {
         val n = s.entries.size
-        if (n == 0 || s.index < 0) return emptyList<Long>() to -1
-        if (n <= BACK + ahead + 1) return s.entries.map { it.id } to s.index
-        val out = ArrayList<Long>(BACK + ahead + 1)
+        if (n == 0 || s.index < 0) return emptyList<QueueEntry>() to -1
+        if (n <= BACK + ahead + 1) return s.entries to s.index
+        val out = ArrayList<QueueEntry>(BACK + ahead + 1)
         var idx = 0
         for (k in -BACK..ahead) {
             val i = s.index + k
@@ -150,7 +161,7 @@ object WindowPlanner {
             }
             if (j < 0) continue
             if (k == 0) idx = out.size
-            out += s.entries[j].id
+            out += s.entries[j]
         }
         return out to idx
     }

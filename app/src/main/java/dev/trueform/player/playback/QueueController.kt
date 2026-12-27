@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import dev.trueform.player.audio.DecoderException
 import dev.trueform.player.library.Artwork
 import dev.trueform.player.library.Db
 import dev.trueform.player.library.Folder
@@ -19,6 +20,7 @@ import dev.trueform.player.settings.S
 import dev.trueform.player.settings.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -29,8 +31,12 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 
 /**
  * The logical queue and the player's window of it (docs/plan/02-playback-engine.md T5). Main thread only.
@@ -151,13 +157,16 @@ class QueueController(
         sync()
     }
 
+    /** Plays row [index]; the row playing already starts over. */
     fun jump(index: Int) {
-        val s = model.jump(_state.value, index)
-        if (s === _state.value && index == _state.value.index) {
-            player.seekTo(0); return
+        val s = _state.value
+        if (index !in s.entries.indices) return
+        if (index == s.index && player.mediaItemCount > 0) {
+            player.seekTo(0)
+        } else {
+            publish(model.jump(s, index))
+            sync(reset = true)
         }
-        publish(s)
-        sync(reset = true)
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
     }
@@ -218,12 +227,11 @@ class QueueController(
      */
     fun loadInto(target: Player, positionMs: Long, playWhenReady: Boolean, aheadCount: Int) {
         val s = _state.value
-        val (want, wantIndex) = WindowPlanner.window(s, aheadCount)
-        val trackOf = s.entries.associate { it.id to it.trackId }
-        ensureTracks(want.mapNotNull { trackOf[it] })
+        val (want, wantIndex) = WindowPlanner.entries(s, aheadCount)
+        ensureTracks(want.map { it.trackId })
         target.repeatMode = s.repeat.toPlayer()
         if (want.isEmpty()) target.clearMediaItems()
-        else target.setMediaItems(want.mapNotNull { item(it, trackOf[it]) }, wantIndex.coerceAtLeast(0), positionMs)
+        else target.setMediaItems(want.mapNotNull { item(it.id, it.trackId) }, wantIndex.coerceAtLeast(0), positionMs)
         target.playWhenReady = playWhenReady
     }
 
@@ -268,7 +276,8 @@ class QueueController(
 
     private fun sync(reset: Boolean = false, positionMs: Long = 0) {
         val s = _state.value
-        val (want, wantIndex) = WindowPlanner.window(s, ahead())
+        val (window, wantIndex) = WindowPlanner.entries(s, ahead())
+        val want = window.map { it.id }
         val cur = (0 until player.mediaItemCount).map { entryIdOf(player.getMediaItemAt(it)) }
         if (!reset && want.isNotEmpty() && -1L in cur) {
             syncDeferred = true
@@ -277,8 +286,8 @@ class QueueController(
         syncDeferred = false
         val ops = if (reset || want.isEmpty()) listOf(WindowPlanner.Op.Reset(want, wantIndex))
         else WindowPlanner.plan(cur, player.currentMediaItemIndex, want, wantIndex)
-        val trackOf = s.entries.associate { it.id to it.trackId }
-        ensureTracks(want.mapNotNull { trackOf[it] })
+        val trackOf = window.associate { it.id to it.trackId }   // the window's only: this runs at every track change
+        ensureTracks(window.map { it.trackId })
         for (op in ops) when (op) {
             is WindowPlanner.Op.Reset -> {
                 if (op.ids.isEmpty()) player.clearMediaItems()
@@ -329,8 +338,8 @@ class QueueController(
 
     override fun onPlayerError(error: PlaybackException) {
         Log.w(TAG, "playback error on ${player.currentMediaItem?.mediaId}: ${error.errorCodeName} ${error.message}", error)
-        val name = currentTrack()?.displayTitle ?: "this track"
-        _messages.tryEmit("Can't play $name: ${error.cause?.message ?: error.errorCodeName}")
+        val name = currentTrack()?.let { "\"${it.displayTitle}\"" } ?: "this song"
+        _messages.tryEmit("Can't play $name: ${why(error.cause) ?: error.cause?.message ?: error.errorCodeName}")
         errorsInRow++
         if (errorsInRow >= 3 || !player.hasNextMediaItem()) {
             errorsInRow = 0
@@ -338,8 +347,7 @@ class QueueController(
             return
         }
         player.seekToNextMediaItem()
-        player.prepare()
-        player.play()
+        player.prepare()   // it goes on if it was playing: a broken song skipped onto while paused starts nothing
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -349,6 +357,9 @@ class QueueController(
     /** A seek while paused is kept too (the app may be closed before it plays again). */
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK) savePosition()
+        // Played through: the next song, or the same one again ("repeat one"), which is another play. Not asked of the item
+        // transition: Media3's CastPlayer, around the phone's player where Google services exist, reports no repeat there.
+        if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) countedEntry = -1
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -438,24 +449,57 @@ class QueueController(
 
     private fun publish(s: QueueState) {
         _state.value = s
+        unsaved = true
         saveJob?.cancel()
-        saveJob = scope.launch {
-            delay(1000)
-            val snapshot = _state.value
-            val next = nextEntryId
-            launch(Dispatchers.IO) { resume.saveQueue(snapshot, next) }
-        }
+        saveJob = scope.launch { delay(1000); saveQueue() }
+    }
+
+    /** Whether the queue changed since it was last handed to [writer]. */
+    private var unsaved = false
+    /** Queue and position are written one after the other, in the order asked for: an older one could come last. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val writer = Dispatchers.IO.limitedParallelism(1)
+
+    private fun write(what: () -> Unit) {
+        scope.launch(writer) { runCatching(what).onFailure { Log.w(TAG, "the queue was not saved", it) } }   // a full disk, say
+    }
+
+    private fun saveQueue() {
+        if (!unsaved) return
+        unsaved = false
+        val snapshot = _state.value
+        val next = nextEntryId
+        write { resume.saveQueue(snapshot, next) }
     }
 
     fun savePosition() {
         if (!::player.isInitialized) return
         val e = _state.value.current ?: return
         val pos = player.currentPosition
-        scope.launch(Dispatchers.IO) { resume.savePosition(e.id, pos) }
+        write { resume.savePosition(e.id, pos) }
+    }
+
+    /** Queue and position on the disk before this returns (a second at most): the process may end right after. */
+    fun saveNow() {
+        saveJob?.cancel()
+        saveQueue()
+        savePosition()
+        runBlocking { withTimeoutOrNull(1000) { withContext(writer) { } } }
     }
 
     companion object {
         private const val TAG = "TFQUEUE"
+
+        /** Why a song did not play, in words for people; null when [cause] says nothing they could use. */
+        fun why(cause: Throwable?): String? {
+            val causes = generateSequence(cause) { it.cause }.take(8)
+            return when {
+                causes.any { it is FileNotFoundException } -> "the file is gone"
+                causes.any { it is DecoderException && it.notAudio } -> "it isn't audio TrueForm can read"
+                causes.any { it is IOException } -> "the file can't be read"
+                else -> null
+            }
+        }
 
         fun entryIdOf(item: MediaItem): Long = item.mediaId.removePrefix("q:").toLongOrNull() ?: -1L
 

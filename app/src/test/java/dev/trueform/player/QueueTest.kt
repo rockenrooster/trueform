@@ -1,7 +1,9 @@
 package dev.trueform.player
 
+import dev.trueform.player.audio.DecoderException
 import dev.trueform.player.library.LibraryRepo
 import dev.trueform.player.library.NaturalOrder
+import dev.trueform.player.playback.QueueController
 import dev.trueform.player.playback.QueueModel
 import dev.trueform.player.playback.QueueSource
 import dev.trueform.player.playback.QueueState
@@ -44,6 +46,34 @@ class QueueTest {
         s = model.removeTracks(s, setOf(1L))   // before the one playing
         assertEquals(0, s.index); assertEquals(4L, s.current!!.trackId)
         assertTrue(model.removeTracks(s, setOf(4L)).isEmpty)
+    }
+
+    /** All at once as one by one, which is how it was done (and 20,000 songs took a while). */
+    @Test
+    fun manyDeletedSongsLeaveAsOneByOne() {
+        val rnd = Random(5)
+        repeat(500) {
+            val n = rnd.nextInt(1, 12)
+            var s = model.play(List(n) { rnd.nextLong(1, 6) }, rnd.nextInt(n), false, Repeat.OFF, QueueSource.Songs)
+            if (rnd.nextBoolean()) s = model.jump(model.setShuffle(s, true), rnd.nextInt(n))
+            val gone = List(rnd.nextInt(4)) { rnd.nextLong(1, 7) }.toSet()
+            val slow = s.entries.filter { it.trackId in gone }.fold(s) { acc, e -> model.remove(acc, e.id) }
+            assertEquals("$s without $gone", slow, model.removeTracks(s, gone))
+        }
+        val big = model.play((1L..20_000L).toList(), 10_000, false, Repeat.OFF, null)
+        val left = model.removeTracks(big, (1L..19_999L).toSet())
+        assertEquals(listOf(20_000L), tracks(left)); assertEquals(0, left.index)
+    }
+
+    @Test
+    fun whyASongDidNotPlay() {
+        fun wrapped(e: Throwable) = RuntimeException("Source error", e)
+        assertEquals("the file is gone", QueueController.why(wrapped(java.io.FileNotFoundException("/x.mp3"))))
+        assertEquals("it isn't audio TrueForm can read", QueueController.why(wrapped(DecoderException("cannot open", -1094995529))))   // INDA
+        assertEquals("the file can't be read", QueueController.why(wrapped(DecoderException("cannot open", -13))))   // EACCES
+        assertEquals("the file can't be read", QueueController.why(java.io.IOException("read failed")))
+        assertEquals(null, QueueController.why(IllegalStateException("AudioTrack")))
+        assertEquals(null, QueueController.why(null))
     }
 
     @Test
