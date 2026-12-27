@@ -39,11 +39,13 @@ class UpdaterTest {
     private inner class FakeHttp(var json: String = latest, var apk: ByteArray = apkBytes, var sha: String = "${hex(apkBytes)}  trueform.apk\n",
                                  var failDownload: Boolean = false) : UpdateHttp {
         var gets = 0
+        var downloads = 0
         override fun get(url: String, limit: Int): ByteArray {
             gets++
             return if (url.endsWith(".sha256")) sha.toByteArray() else json.toByteArray()
         }
         override fun download(url: String, to: File, progress: (Long) -> Unit) {
+            downloads++
             if (failDownload) throw IOException("HTTP 502")
             to.writeBytes(apk)
             progress(apk.size.toLong())
@@ -129,5 +131,44 @@ class UpdaterTest {
 
         assertFalse("failed downloads leave nothing behind",
             dir.listFiles()!!.any { it.name.endsWith(".part") })
+    }
+
+    /** What Android throws when an APK can't be handed to its installer, in words for the sheet's "Not installed: …". */
+    @Test
+    fun whyAnUpdateWasNotInstalled() {
+        fun why(e: Exception) = dev.trueform.player.update.Installer.why(e)
+        assertEquals("there isn't enough free space", why(IOException("Failed to allocate 65675405 because only 0 allocatable")))
+        assertEquals("the download is no longer there", why(RuntimeException(java.io.FileNotFoundException("/cache/updates/x.apk"))))
+        assertEquals("Too many active sessions for UID 10209", why(IllegalStateException("Too many active sessions for UID 10209")))
+        assertEquals("IllegalStateException", why(IllegalStateException()))
+    }
+
+    /** "Try again" installs the checked download, and fetches it again only when Android has cleared it. */
+    @Test
+    fun tryingAgainAfterAFailedInstall() {
+        val http = FakeHttp()
+        val u = updater(41, http)
+        val r = Updater.parseRelease(http.json)!!
+        runBlocking { u.downloadNow(r) }
+        val ready = u.state.value as UpdateState.Ready
+        u.installFailed("there isn't enough free space")
+        assertEquals(UpdateState.Failed(r, "there isn't enough free space", ready.file), u.state.value)
+        u.installFailed("told twice")   // the release stays, or the sheet would say "up to date"
+        assertEquals(r, (u.state.value as UpdateState.Failed).release)
+        u.retry()
+        assertEquals(ready, u.state.value)
+        assertEquals(1, http.downloads)
+
+        u.installFailed("the download is no longer there")
+        assertTrue(ready.file.delete())
+        u.retry()
+        assertEquals(ready, u.state.value)
+        assertTrue(ready.file.exists())
+        assertEquals(2, http.downloads)
+
+        val failed = updater(41, FakeHttp(failDownload = true).also { it.json = latest })
+        runBlocking { failed.downloadNow(r) }
+        failed.retry()   // a download that failed is downloaded again
+        assertEquals("HTTP 502", (failed.state.value as UpdateState.Failed).reason)
     }
 }

@@ -10,15 +10,19 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.util.Log
 import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -33,7 +37,8 @@ sealed interface UpdateState {
     data class Available(val release: Release) : UpdateState
     data class Downloading(val release: Release, val fraction: Float) : UpdateState
     data class Ready(val release: Release, val file: File) : UpdateState
-    data class Failed(val release: Release?, val reason: String) : UpdateState
+    /** [file]: the checked download, when only installing it failed. */
+    data class Failed(val release: Release?, val reason: String, val file: File? = null) : UpdateState
 }
 
 /** The two HTTP operations the updater needs; a fake in the JVM tests. */
@@ -123,10 +128,20 @@ class Updater(
         }
     }
 
-    /** The installer reported a failure (UpdateReceiver). */
-    fun installFailed(reason: String) {
-        val r = (_state.value as? UpdateState.Ready)?.release
-        _state.value = UpdateState.Failed(r, reason)
+    /** Installing failed: the installer reported it (UpdateReceiver), or it could not be handed the APK. */
+    fun installFailed(reason: String) = _state.update { s ->
+        when (s) {
+            is UpdateState.Ready -> UpdateState.Failed(s.release, reason, s.file)
+            is UpdateState.Failed -> s.copy(reason = reason)
+            else -> s
+        }
+    }
+
+    /** "Try again": the checked download is installed when it is still there (Android clears caches), else fetched again. */
+    fun retry() {
+        val s = _state.value as? UpdateState.Failed ?: return
+        val r = s.release ?: return
+        scope.launch { if (s.file?.exists() == true) _state.value = UpdateState.Ready(r, s.file) else download(r) }
     }
 
     fun dismiss() {
@@ -241,7 +256,10 @@ object Installer {
         return null
     }
 
-    /** False when Android first needs "Install unknown apps" for TrueForm: the settings page is opened instead. */
+    /**
+     * False when Android first needs "Install unknown apps" for TrueForm: the settings page is opened instead. Throws when the
+     * APK can't be handed over (no room, the file gone); [why] says it in words.
+     */
     fun install(activity: Activity, file: File): Boolean {
         val pm = activity.packageManager
         if (!pm.canRequestPackageInstalls()) {
@@ -249,21 +267,40 @@ object Installer {
             return false
         }
         val installer = pm.packageInstaller
+        // what earlier failed attempts left: Android allows an app only so many sessions
+        for (s in installer.mySessions) runCatching { installer.abandonSession(s.sessionId) }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(activity.packageName)
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("trueform.apk", 0, file.length()).use { out ->
-                file.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("trueform.apk", 0, file.length()).use { out ->
+                    file.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                val done = PendingIntent.getBroadcast(activity, id, Intent(activity, UpdateReceiver::class.java), flags)
+                session.commit(done.intentSender)
             }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            val done = PendingIntent.getBroadcast(activity, id, Intent(activity, UpdateReceiver::class.java), flags)
-            session.commit(done.intentSender)
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(id) }
+            throw e
         }
         return true
+    }
+
+    /** Why [install] threw, for the sheet's "Not installed: …". */
+    fun why(e: Exception): String {
+        val causes = generateSequence<Throwable>(e) { it.cause }.take(8)
+        return when {
+            causes.any { it is FileNotFoundException } -> "the download is no longer there"
+            // the disk's own error, or Android's when it could not set the room aside ("Failed to allocate 65675405 because …")
+            causes.any { (it is ErrnoException && it.errno == OsConstants.ENOSPC) || it.message.orEmpty().startsWith("Failed to allocate") } ->
+                "there isn't enough free space"
+            else -> e.message ?: e.javaClass.simpleName
+        }
     }
 }
 

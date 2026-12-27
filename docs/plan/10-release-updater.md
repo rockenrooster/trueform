@@ -177,7 +177,9 @@ complete. Then verify, and delete the file on any failure:
 **Install**: `PackageInstaller`. Create a full-install session for our package (API 31+:
 `setRequireUserAction(USER_ACTION_REQUIRED)`), copy the APK into it, `commit` with a `PendingIntent` to
 `UpdateReceiver`. On `STATUS_PENDING_USER_ACTION` start the confirmation intent it carries from the activity; on
-failure statuses show the message. Manifest: `REQUEST_INSTALL_PACKAGES`. If
+failure statuses show the message. Handing the APK over can fail too (no room, a cache Android cleared, too many
+sessions): that is reported the same way, the session is abandoned, and "Try again" installs the checked download if it
+is still there and fetches it again if not. Manifest: `REQUEST_INSTALL_PACKAGES`. If
 `packageManager.canRequestPackageInstalls()` is false, first send the user to
 `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES` for our package and continue when they return.
 

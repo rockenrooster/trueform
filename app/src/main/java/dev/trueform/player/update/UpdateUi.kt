@@ -59,7 +59,14 @@ object UpdateUi {
         val r = releaseOf(s)
         // "Download and install": the installer starts as soon as the verified file is there
         // off the main thread: it copies the whole APK
-        fun install(ready: UpdateState.Ready) = context.activity()?.let { a -> g.io.launch { Installer.install(a, ready.file) } }
+        fun install(ready: UpdateState.Ready) = context.activity()?.let { a ->
+            g.io.launch {
+                try { Installer.install(a, ready.file) } catch (e: Exception) {
+                    android.util.Log.w("TFUPDATE", "not installed", e)
+                    g.updater.installFailed(Installer.why(e))
+                }
+            }
+        }
         LaunchedEffect(s) { (s as? UpdateState.Ready)?.let { install(it) } }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             T(r?.title ?: "Updates", Tf.type.title)
@@ -81,7 +88,7 @@ object UpdateUi {
                 when (st) {
                     is UpdateState.Downloading -> Unit
                     is UpdateState.Ready -> PillButton("Install", null, primary = true) { install(st) }
-                    is UpdateState.Failed -> PillButton("Try again", null, primary = true) { g.updater.download(r) }
+                    is UpdateState.Failed -> PillButton("Try again", null, primary = true) { g.updater.retry() }
                     else -> PillButton("Download and install", null, primary = true) { g.updater.download(r) }
                 }
                 TextBtn("View on GitHub") {
