@@ -360,8 +360,9 @@ fun NowPlaying(
     val lyrics by androidx.compose.runtime.produceState<Lyrics?>(null, t?.id) {
         value = t?.path?.let { p -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Lyrics.read(p) }.getOrNull() } }
     }
-    LaunchedEffect(Unit) {
-        while (true) {
+    LaunchedEffect(ui.isPlaying) {
+        limitDb.value = 0f
+        while (ui.isPlaying) {   // paused, the limiter rests: no frames asked for
             kotlinx.coroutines.delay(250)
             androidx.compose.runtime.withFrameMillis { }   // parks while the app is not visible
             val l = g.localDsp.limiter

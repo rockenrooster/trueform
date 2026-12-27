@@ -83,9 +83,9 @@ class Artwork(private val context: Context, private val repo: LibraryRepo, priva
     fun folderFile(folderId: Long, size: Int): File? {
         val folder = repo.folder(folderId) ?: return null
         folderImage(File(folder.path))?.let { img ->
-            val bytes = runCatching { img.readBytes() }.getOrNull() ?: return@let
-            val f = File(dir, "${hashOf(bytes)}_$size.webp")
-            return if (f.exists()) f else writeScaled(bytes, size, f)
+            // its name in the cache needs its length and beginning; the rest (megabytes) only when it is not there yet
+            val f = File(dir, "${runCatching { hashOf(img) }.getOrNull() ?: return@let}_$size.webp")
+            return if (f.exists()) f else writeScaled(runCatching { img.readBytes() }.getOrNull() ?: return@let, size, f)
         }
         return folder.coverTrackId?.let { trackFile(it, size) }
     }
@@ -143,14 +143,27 @@ class Artwork(private val context: Context, private val repo: LibraryRepo, priva
     /** Decoded off the main thread and handed to the GPU ahead of its first frame (no upload stall while scrolling). */
     private fun decodeFile(f: File): Bitmap? = runCatching { BitmapFactory.decodeFile(f.path)?.also { it.prepareToDraw() } }.getOrNull()
 
-    private fun hashOf(bytes: ByteArray): String {
-        val md = MessageDigest.getInstance("SHA-1")
-        md.update(bytes.size.toString().toByteArray())
-        md.update(bytes, 0, minOf(bytes.size, 64 * 1024))
-        return md.digest().joinToString("") { "%02x".format(it) }
-    }
-
     companion object {
+        private const val HEAD = 64 * 1024
+
+        /** A picture's name in the cache: its length and first 64 KB. */
+        fun hashOf(bytes: ByteArray): String = hashOf(bytes.size.toLong(), bytes, minOf(bytes.size, HEAD))
+
+        /** The same for a picture's file, without reading the rest of it. */
+        fun hashOf(file: File): String {
+            val head = ByteArray(HEAD)
+            var n = 0
+            file.inputStream().use { i -> while (n < HEAD) { val r = i.read(head, n, HEAD - n); if (r < 0) break; n += r } }
+            return hashOf(file.length(), head, n)
+        }
+
+        private fun hashOf(length: Long, head: ByteArray, n: Int): String {
+            val md = MessageDigest.getInstance("SHA-1")
+            md.update(length.toString().toByteArray())
+            md.update(head, 0, n)
+            return md.digest().joinToString("") { "%02x".format(it) }
+        }
+
         const val SMALL = 256
         const val LARGE = 1024
         const val NONE = "none"

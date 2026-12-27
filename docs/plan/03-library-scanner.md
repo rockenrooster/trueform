@@ -179,7 +179,8 @@ Folder rows use the folder image, else the artwork of the first track under the 
 Caching:
 
 - The first lookup hashes the picture bytes (length + first 64 KB, SHA-1) and stores the hash in `tracks.artHash`
-  (`"none"` when there is no picture). Tracks of one album share a hash, so they share cache files.
+  (`"none"` when there is no picture). Tracks of one album share a hash, so they share cache files. A folder's own image
+  is hashed from its length and its first 64 KB; the rest of the file is read only when the cache file has to be made.
 - `cacheDir/art/<hash>_256.webp` (lists) and `<hash>_1024.webp` (player), written on first use, decoded with
   sampling so a 4000-pixel cover never sits in memory at full size.
 - Compose loads `tfart://track/<id>?s=256` (or `tfart://folder/<id>`) through a Coil 3 `Fetcher`; Coil keeps the
